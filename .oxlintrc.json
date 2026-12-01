@@ -9,5 +9,15 @@
     "no-undef": "error",
     "react/rules-of-hooks": "error",
     "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
+  },
+  "overrides": [
+    {
+      "files": ["public/sw.js"],
+      "env": {
+        "browser": true,
+        "serviceworker": true,
+        "es2024": true
+      }
+    }
+  ]
 }

@@ -15,7 +15,7 @@ const timeSlots = [
 
 function BookingPreview() {
   return (
-    <div className="relative mx-auto w-full max-w-sm lg:max-w-md">
+    <div className="relative mx-auto w-full min-w-0 max-w-sm lg:max-w-md">
       <div
         className="absolute -inset-8 rounded-[3rem] bg-linear-to-br from-emerald-soft via-gold-soft/60 to-transparent blur-2xl"
         aria-hidden="true"

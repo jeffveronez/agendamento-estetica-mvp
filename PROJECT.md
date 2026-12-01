@@ -3,8 +3,8 @@
 > Documentação viva do projeto. Atualize este arquivo a cada mudança relevante de escopo, regra de negócio ou arquitetura.
 
 **Última atualização:** 30/11/2026
-**Versão:** 0.2.0 — camada de dados inicial (schema SQL + lib de agendamentos)
-**Status:** landing page validada; schema e RLS prontos, camada de dados testada em modo demonstração. A UI de reserva e a autenticação ainda não foram conectadas.
+**Versão:** 0.3.0 — PWA instalável + camada de dados inicial
+**Status:** landing page validada e instalável como PWA; schema/RLS prontos. UI de reserva e autenticação ainda não conectadas.
 
 ---
 
@@ -33,6 +33,7 @@ Criar um mini app SaaS de agendamento online para uma clínica de estética, no 
 
 **Incluído:**
 - Landing page responsiva de apresentação da clínica.
+- PWA instalável no celular e no desktop, com cache do app shell e funcionamento offline básico.
 - Catálogo de serviços com duração e preço.
 - Fluxo de agendamento do cliente (serviço → data → horário → confirmação).
 - Autenticação de cliente e painel do dono com Supabase.
@@ -53,6 +54,7 @@ Criar um mini app SaaS de agendamento online para uma clínica de estética, no 
 | --- | --- | --- |
 | Frontend | React 19 | Componentes funcionais, JavaScript/JSX |
 | Build/dev server | Vite 8 | HMR e build otimizado |
+| PWA | Web App Manifest + service worker próprio | Sem plugin adicional; `public/manifest.webmanifest` e `public/sw.js` |
 | Estilização | Tailwind CSS 4 | Plugin `@tailwindcss/vite`, tokens em `src/index.css` |
 | Ícones | lucide-react | Traços finos, combinando com a identidade |
 | Backend/Auth | Supabase (PostgreSQL, Auth, RLS) | Schema e RLS iniciais em `supabase/schema.sql`; Auth e UI ainda não conectadas |
@@ -77,7 +79,15 @@ O projeto usa **JavaScript (JSX)** nesta fase. A camada de acesso ao Supabase fi
 ├── index.html
 ├── vite.config.js
 ├── public/
-│   └── favicon.svg
+│   ├── favicon.svg
+│   ├── manifest.webmanifest   # nome, cores, ícones, shortcuts
+│   ├── sw.js                  # cache do app shell + assets com hash
+│   └── icons/
+│       ├── apple-touch-icon.png
+│       ├── icon-192.png
+│       ├── icon-512.png
+│       ├── icon-maskable-512.png
+│       └── icon-source.svg
 ├── supabase/
 │   └── schema.sql             # tabelas, índices, trigger, view e RLS
 └── src/
@@ -97,6 +107,7 @@ O projeto usa **JavaScript (JSX)** nesta fase. A camada de acesso ao Supabase fi
     │   └── Home.jsx
     └── lib/
         ├── appointments.js    # serviços, horários ocupados e reserva
+        ├── registerServiceWorker.js
         └── supabase.js        # cliente com fallback seguro
 ```
 
@@ -149,6 +160,17 @@ supabase/
 ### 4.2 Modelo de dados e RLS
 
 O schema inicial está em `supabase/schema.sql` e deve ser executado no SQL Editor do Supabase (role `postgres`). Ele é **single-clinic**: não há `clinic_id` nesta etapa.
+
+**Como aplicar no Supabase:**
+
+1. Acesse o Dashboard do projeto → **SQL Editor** → **New query**.
+2. Cole o conteúdo completo de `supabase/schema.sql` e clique em **Run**.
+3. Confirme em **Table Editor** que `services` e `appointments` existem e, em **Database → Views**, que `busy_slots` foi criada.
+4. Cadastre os serviços iniciais (pelo Table Editor ou por SQL). O script não insere seed.
+5. Para o dono, defina `app_metadata` do usuário como `{"role":"owner"}` (Dashboard/Auth ou Admin API com service role no servidor). `user_metadata` não concede acesso.
+6. O script é **idempotente**: pode ser reaplicado sem apagar dados; tabelas usam `IF NOT EXISTS`, políticas são recriadas e a constraint só é adicionada se ainda não existir. Mudanças estruturais futuras devem ser feitas em migrations versionadas.
+
+> O RLS já é habilitado pelo próprio script. Não é necessário ativar nada manualmente no dashboard.
 
 #### Tabela `services`
 
@@ -295,14 +317,47 @@ cp .env.example .env.local
 - **Paleta:** fundo neutro claro (`cream #F8F6F1`), superfícies brancas (`ivory #FCFBF8`), textos verde-escuros (`ink #1B2B26`), destaque verde-esmeralda (`emerald-deep #0F4C42` / `emerald-mid #1E6F5C`) e dourado suave (`gold #C1A165`).
 - **Tipografia:** títulos em Cormorant Garamond (serifada, elegante) e corpo em Inter.
 - **Componentes:** navegação fixa com menu mobile, hero com prévia de agendamento, catálogo de serviços, passo a passo, apresentação da clínica, CTA e rodapé.
-- **Responsividade:** layout de 1 coluna no mobile, 2–4 colunas a partir de `sm`/`lg`/`xl`.
+- **Responsividade:** layout de 1 coluna no mobile, 2–4 colunas a partir de `sm`/`lg`/`xl`. CTA do hero sem overflow entre 320 e 414 px (correção com `min-w-0`).
+- **PWA:** manifesto, ícones any/maskable, meta tags mobile/desktop e service worker de produção; a landing pode ser instalada e aberta offline após a primeira visita.
 - **Acessibilidade:** HTML semântico, `aria-label` em ícones e controles, foco visível, contraste adequado e menu com `aria-expanded`.
-- **Estado atual:** a landing page permanece visualmente inalterada e validada. Os dados exibidos nela (serviços, avaliações e contatos) ainda são ilustrativos; a UI de reserva ainda não consome `appointments.js`.
+- **Estado atual:** a landing page permanece visualmente fiel ao design validado, agora com suporte a instalação. Os dados exibidos nela (serviços, avaliações e contatos) ainda são ilustrativos; a UI de reserva ainda não consome `appointments.js`.
 - **Componentes reutilizáveis nesta fase:** `Logo`, `Header`, `Hero`, `Services`, `HowItWorks`, `About`, `CallToAction`, `Footer`. Tokens de cor e tipografia centralizados em `src/index.css`.
 
 ---
 
-## 7. Histórico inicial
+## 7. PWA e instalação
+
+- **Manifesto:** `public/manifest.webmanifest` com `id`, `start_url` e `scope` na raiz, `display: standalone`, cores da marca e idioma `pt-BR`.
+- **Ícones:** 192×192 e 512×512 (`any`), 512×512 (`maskable`) e `apple-touch-icon` 180×180. O SVG-fonte fica em `public/icons/icon-source.svg`.
+- **Meta tags mobile/desktop:** manifesto, apple-touch-icon, `mobile-web-app-capable`, `apple-mobile-web-app-*`, `msapplication-*`, `theme-color` e `color-scheme` em `index.html`.
+- **Service worker (`public/sw.js`):**
+  - no `install`, cacheia o app shell, manifesto, ícones e descobre os assets com hash (`/assets/index-*.js|css`) no HTML;
+  - navegação usa **network-first** com fallback para o `index.html` em cache e página offline mínima;
+  - assets estáticos utilizam **cache-first**;
+  - requisições cross-origin e rotas `/rest/`, `/auth/` e `/storage/` não são interceptadas nem cacheadas;
+  - no `activate`, versões antigas do cache são removidas.
+- **Registro:** `src/lib/registerServiceWorker.js`, chamado em `main.jsx`, registra apenas em produção (`import.meta.env.PROD`). O modo dev com HMR não recebe service worker; falhas de registro são silenciosas.
+- **Versão do cache:** `lumiere-estetica-v1`. Incremente ao mudar a estratégia de cache ou os ícones.
+- **Instalação:** no Android/Chrome, menu → “Instalar app”; no desktop Chrome/Edge, ícone de instalação na barra de endereços; no iPhone/iPad, Safari → Compartilhar → “Adicionar à Tela de Início”. Requer HTTPS (ou `localhost`).
+- **Offline:** depois da primeira visita, a landing e os assets ficam disponíveis. Fontes do Google e APIs do Supabase continuam dependendo de rede; em modo demonstração o conteúdo estático funciona offline.
+- **Limites desta etapa:** sem push notifications, background sync ou aviso de nova versão; deployments devem ser na raiz do domínio (paths absolutos).
+- **Validação:** Chrome reportou `installabilityErrors: []`; manifest e ícones responderam 200; service worker ativado; reload offline serviu a landing com o bundle em cache.
+
+---
+
+## 8. Histórico inicial
+
+### 2026-11-30 — v0.3.0 (PWA instalável)
+
+- Criado `public/manifest.webmanifest` com nome, idioma, escopo, cores, ícones any/maskable e atalho para agendamento.
+- Criados ícones 192/512/maskable e apple-touch-icon em `public/icons/`.
+- Adicionadas meta tags de PWA/iOS/Windows e vínculo do manifesto em `index.html`.
+- Criado `public/sw.js` com pré-cache do shell e dos assets com hash, network-first para navegação, cache-first para estáticos e fallback offline.
+- Criado `src/lib/registerServiceWorker.js`, registrado somente em produção e integrado em `main.jsx`.
+- Corrigido overflow horizontal do CTA do hero em telas pequenas (320–414 px) com `min-w-0` no bloco de prévia.
+- Documentado como executar o schema SQL no Supabase e como instalar/testar o PWA.
+- Validado em Chrome: manifesto e ícones 200, `installabilityErrors: []`, service worker ativo, cache dos assets e recarga offline.
+- `npm run lint` e `npm run build` validados; versão atualizada para 0.3.0.
 
 ### 2026-11-30 — v0.2.0 (camada de dados inicial)
 
@@ -332,7 +387,7 @@ cp .env.example .env.local
 
 ---
 
-## 8. Próximos passos
+## 9. Próximos passos
 
 1. **Supabase:** aplicar `supabase/schema.sql` no SQL Editor, cadastrar os serviços e definir `app_metadata.role = 'owner'` para o dono.
 2. **Fluxo de reserva:** criar `pages/Booking.jsx` consumindo `listActiveServices` e `getOccupiedSlots`; conectar o formulário a `createAppointment`.
@@ -342,19 +397,23 @@ cp .env.example .env.local
 6. **Robustez:** rate limit/captcha na reserva pública, testes unitários da disponibilidade e teste de integração com Supabase real.
 7. **Deploy:** Vercel/Netlify com as variáveis configuradas no painel do provedor.
 8. **Notificações:** e-mail transacional de confirmação e lembrete (pós-MVP).
+9. **PWA avançado:** aviso de nova versão, screenshots para instalação mais rica e push notifications (pós-MVP).
 
 ---
 
-## 9. Como rodar
+## 10. Como rodar
 
 ```bash
 npm install
 cp .env.example .env.local   # opcional para o modo demonstração
-npm run dev                  # http://localhost:5173
-npm run build                # validação de produção
+npm run dev                  # http://localhost:5173 (sem service worker)
 npm run lint
+npm run build
+npm run preview              # http://localhost:4173 (testa PWA e offline)
 ```
 
 Para usar o Supabase real: execute `supabase/schema.sql` no SQL Editor do projeto, preencha `.env.local` e cadastre os serviços iniciais. As reservas de demonstração continuam disponíveis quando as variáveis estão vazias.
+
+O service worker só é registrado no build de produção; use `npm run preview` para testar instalação e cache offline. Em deploy, sirva o app por HTTPS na raiz do domínio.
 
 Requisitos: Node.js 20+ (recomendado 24) e npm.

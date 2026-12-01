@@ -1,6 +1,6 @@
 # Lumière Estética — MVP de agendamento online
 
-Base de um mini app SaaS de agendamento para clínica de estética, com landing page responsiva em React + Vite + Tailwind CSS e uma camada de dados inicial pronta para Supabase.
+Base de um mini app SaaS de agendamento para clínica de estética, com landing page responsiva em React + Vite + Tailwind CSS, camada de dados preparada para Supabase e suporte a instalação como PWA no celular e no desktop.
 
 ## Stack
 
@@ -9,28 +9,34 @@ Base de um mini app SaaS de agendamento para clínica de estética, com landing 
 - lucide-react
 - @supabase/supabase-js
 - Supabase (PostgreSQL + RLS) — schema inicial em `supabase/schema.sql`
+- PWA sem plugin adicional: Web App Manifest + service worker próprio
 
 ## Como rodar
 
 ```bash
 npm install
 cp .env.example .env.local   # opcional: sem as variáveis, roda em modo demonstração
-npm run dev
+npm run dev                  # http://localhost:5173 (sem service worker)
 ```
 
-Build e lint:
+Build, lint e teste do PWA:
 
 ```bash
-npm run build
 npm run lint
+npm run build
+npm run preview              # http://localhost:4173 (service worker ativo)
 ```
 
-## Banco de dados
+## Banco de dados (Supabase)
 
 1. Crie um projeto no Supabase.
-2. Execute `supabase/schema.sql` no SQL Editor.
-3. Cadastre os serviços iniciais.
-4. Para o dono, defina `app_metadata.role = 'owner'` (via Admin API/service role). `user_metadata` não concede acesso de staff.
+2. Abra **SQL Editor → New query**.
+3. Cole todo o conteúdo de `supabase/schema.sql` e clique em **Run**.
+4. Confira em **Table Editor** as tabelas `services` e `appointments` e, em **Database → Views**, a view `busy_slots`.
+5. Cadastre os serviços iniciais (o arquivo não inclui seed).
+6. Para o dono, defina `app_metadata` do usuário como `{"role":"owner"}` (Dashboard/Auth ou Admin API com service role no servidor). `user_metadata` não concede acesso de staff.
+
+O script é **idempotente**: pode ser reaplicado sem apagar dados; as políticas RLS são recriadas e a constraint só é criada se ainda não existir. Mudanças estruturais futuras devem ir para migrations.
 
 O schema é **single-clinic** nesta fase e inclui:
 
@@ -50,6 +56,23 @@ O schema é **single-clinic** nesta fase e inclui:
 
 Todas retornam `{ data, error }` e não lançam exceção. Sem Supabase configurado, a lib usa estado em memória (próximo dia útil, 10:00 confirmado e 11:30 cancelado); `resetMockAppointments()` restaura o seed.
 
+## PWA e instalação
+
+O app é instalável e funciona offline após a primeira visita:
+
+- `public/manifest.webmanifest` — nome, escopo, `display: standalone`, cores e ícones any/maskable.
+- `public/sw.js` — pré-cache do shell e dos assets com hash, network-first para navegação, cache-first para estáticos e fallback offline.
+- `public/icons/` — ícones 192, 512, maskable e apple-touch-icon.
+- `src/lib/registerServiceWorker.js` — registra o service worker **somente em produção** (`npm run build`/`preview`); o dev com HMR não é afetado.
+
+Como instalar:
+
+- **Android/Chrome:** menu ⋮ → “Instalar app” (ou “Adicionar à tela inicial”).
+- **Desktop Chrome/Edge:** ícone de instalação na barra de endereços ou menu → “Instalar Lumière”.
+- **iPhone/iPad:** Safari → Compartilhar → “Adicionar à Tela de Início”.
+
+Requisitos: HTTPS em produção (ou `localhost`) e deploy na raiz do domínio. No modo offline, o conteúdo estático funciona; fontes externas e chamadas ao Supabase continuam dependendo de rede.
+
 ## Variáveis de ambiente
 
 Apenas os nomes são versionados, em `.env.example`:
@@ -66,12 +89,16 @@ Preencha os valores em `.env.local` (ignorado pelo Git). Sem as variáveis, o ap
 ```text
 supabase/
 └── schema.sql    # tabelas, índices, trigger, view e RLS
+public/
+├── manifest.webmanifest
+├── sw.js
+└── icons/        # ícones PWA e apple-touch-icon
 src/
 ├── components/   # Header, Hero, Services, HowItWorks, About, CTA, Footer
 ├── pages/        # Home
-└── lib/          # appointments.js + cliente Supabase com fallback seguro
+└── lib/          # appointments.js, registerServiceWorker.js e cliente Supabase
 ```
 
 ## Documentação
 
-O escopo, o modelo de dados, as regras de disponibilidade, a matriz de RLS e o histórico estão em [PROJECT.md](./PROJECT.md).
+O escopo, o modelo de dados, as regras de disponibilidade, a matriz de RLS, a estratégia PWA e o histórico estão em [PROJECT.md](./PROJECT.md).
