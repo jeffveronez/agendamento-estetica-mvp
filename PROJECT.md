@@ -3,8 +3,8 @@
 > Documentação viva do projeto. Atualize este arquivo a cada mudança relevante de escopo, regra de negócio ou arquitetura.
 
 **Última atualização:** 30/11/2026
-**Versão:** 0.1.0 — base inicial (landing page de apresentação)
-**Status:** interface pronta para demonstração; persistência e autenticação ainda não implementadas.
+**Versão:** 0.2.0 — camada de dados inicial (schema SQL + lib de agendamentos)
+**Status:** landing page validada; schema e RLS prontos, camada de dados testada em modo demonstração. A UI de reserva e a autenticação ainda não foram conectadas.
 
 ---
 
@@ -41,7 +41,7 @@ Criar um mini app SaaS de agendamento online para uma clínica de estética, no 
 **Fora do MVP:**
 - Pagamento online e cobrança de sinal.
 - Assinaturas/planos e programa de fidelidade.
-- Múltiplas unidades e multi-tenant completo (o modelo já nasce com `clinic_id`).
+- Múltiplas unidades e multi-tenant completo (o schema atual é single-clinic; `clinic_id` virá em uma etapa futura).
 - Aplicativo nativo e notificações por WhatsApp/SMS.
 - Relatórios financeiros avançados.
 
@@ -55,7 +55,7 @@ Criar um mini app SaaS de agendamento online para uma clínica de estética, no 
 | Build/dev server | Vite 8 | HMR e build otimizado |
 | Estilização | Tailwind CSS 4 | Plugin `@tailwindcss/vite`, tokens em `src/index.css` |
 | Ícones | lucide-react | Traços finos, combinando com a identidade |
-| Backend/Auth | Supabase (PostgreSQL, Auth, RLS) | Cliente instalado; integração na próxima etapa |
+| Backend/Auth | Supabase (PostgreSQL, Auth, RLS) | Schema e RLS iniciais em `supabase/schema.sql`; Auth e UI ainda não conectadas |
 | Lint | Oxlint | `npm run lint` |
 | Runtime | Node.js 24 · npm | — |
 | Tipografia | Cormorant Garamond + Inter | Carregadas via Google Fonts, com fallback local |
@@ -78,6 +78,8 @@ O projeto usa **JavaScript (JSX)** nesta fase. A camada de acesso ao Supabase fi
 ├── vite.config.js
 ├── public/
 │   └── favicon.svg
+├── supabase/
+│   └── schema.sql             # tabelas, índices, trigger, view e RLS
 └── src/
     ├── main.jsx
     ├── App.jsx
@@ -94,6 +96,7 @@ O projeto usa **JavaScript (JSX)** nesta fase. A camada de acesso ao Supabase fi
     ├── pages/
     │   └── Home.jsx
     └── lib/
+        ├── appointments.js    # serviços, horários ocupados e reserva
         └── supabase.js        # cliente com fallback seguro
 ```
 
@@ -109,18 +112,17 @@ src/
 │   ├── booking/               # ServicePicker, DatePicker, TimeSlots, Summary
 │   └── dashboard/             # AgendaView, ServiceForm, BlockForm, Metrics
 ├── lib/
-│   ├── availability.js        # geração de slots e checagem de conflito
+│   ├── appointments.js
 │   ├── format.js              # moeda, data e duração em pt-BR
 │   └── supabase.js
-├── data/
-│   └── services.js            # catálogo transitório até o banco entrar
 ├── context/
 │   └── AuthContext.jsx
 └── hooks/
-    └── useAvailability.js
+    └── useBooking.js
 
 supabase/
-└── migrations/                # schema, políticas RLS e constraints
+├── schema.sql                 # versão atual
+└── migrations/                # evolução do schema a partir daqui
 ```
 
 ---
@@ -129,8 +131,9 @@ supabase/
 
 ### 4.1 Serviços
 
-- Cada serviço possui: `id`, `clinic_id`, `name`, `description`, `duration_min`, `price_cents`, `is_active`.
-- `duration_min` é múltiplo de 15 minutos. `price_cents` é inteiro em centavos de BRL — **nunca** usar ponto flutuante para dinheiro.
+- Cada serviço possui: `id`, `name`, `duration_minutes`, `price`, `active`, `created_at`.
+- `duration_minutes` é um inteiro entre 15 e 480, múltiplo de 5. A duração real pode ser 50, 60 ou 75 min, por exemplo.
+- `price` usa `numeric(10,2)` no PostgreSQL — **nunca** ponto flutuante para dinheiro.
 - Serviço inativo não aparece no catálogo público nem aceita novas reservas; agendamentos antigos permanecem no histórico.
 - Preços e durações exibidos com formatação `pt-BR` (ex.: `R$ 180`).
 
@@ -143,47 +146,123 @@ supabase/
 | Microagulhamento | 75 min | R$ 350 |
 | Drenagem linfática | 60 min | R$ 160 |
 
-### 4.2 Disponibilidade e bloqueio de horário
+### 4.2 Modelo de dados e RLS
 
-- **Funcionamento:** segunda a sexta, 09h–19h; sábado, 09h–14h; domingos e feriados fechados.
-- **Fuso horário:** todas as regras usam `America/Sao_Paulo`. Datas são persistidas como `timestamptz`.
-- **Grade:** slots a cada 30 minutos. Um serviço de 75 min ocupa 3 slots consecutivos (ex.: 10:00–11:15).
-- **Conflito:** um horário está ocupado se o intervalo `[início, fim)` do novo agendamento intersectar qualquer agendamento com status `pending` ou `confirmed`, ou qualquer bloqueio manual ativo.
-- **Buffer:** ao final de cada atendimento, reservar 10 min para preparação/limpeza da sala (configurável por clínica).
-- **Bloqueios do dono:** almoço, folga, curso ou feriado tornam os slots indisponíveis sem criar um agendamento de cliente.
-- **Antecedência:** não permitir reservas no passado, com menos de 4h de antecedência no mesmo dia, nem com mais de 60 dias.
-- **Cancelamento:** libera o slot imediatamente. O cliente pode cancelar até 4h antes; depois disso, contatar a clínica.
-- **Status:** `pending` → `confirmed` → `completed`; alternativas `cancelled` e `no_show`. Apenas `pending` e `confirmed` ocupam a agenda.
-- **Concorrência:** a garantia final contra double booking é uma **constraint de exclusão no PostgreSQL** sobre o intervalo do atendimento; a UI não é a única defesa. Duas requisições simultâneas não podem confirmar o mesmo horário.
+O schema inicial está em `supabase/schema.sql` e deve ser executado no SQL Editor do Supabase (role `postgres`). Ele é **single-clinic**: não há `clinic_id` nesta etapa.
 
-### 4.3 Fluxo do cliente
+#### Tabela `services`
+
+| Campo | Tipo | Regras |
+| --- | --- | --- |
+| `id` | `uuid` | PK, default `gen_random_uuid()` |
+| `name` | `text` | Obrigatório, 2–120 caracteres |
+| `duration_minutes` | `integer` | 15–480, múltiplo de 5 |
+| `price` | `numeric(10,2)` | Obrigatório, `>= 0` |
+| `active` | `boolean` | Default `true` |
+| `created_at` | `timestamptz` | Default `now()` |
+
+Índice: `services_active_name_idx` em `name` para serviços ativos.
+
+#### Tabela `appointments`
+
+| Campo | Tipo | Regras |
+| --- | --- | --- |
+| `id` | `uuid` | PK; nas reservas públicas é gerado no cliente para confirmar sem `SELECT` |
+| `service_id` | `uuid` | FK para `services`, `ON DELETE RESTRICT` |
+| `appointment_date` | `date` | Data local da clínica |
+| `start_time` | `time` | Início do atendimento |
+| `end_time` | `time` | Derivado da duração do serviço pelo trigger |
+| `customer_name` | `text` | 2–120 caracteres |
+| `customer_phone` | `text` | 8–30 caracteres |
+| `notes` | `text` | Opcional, até 1000 caracteres |
+| `status` | `text` | `pending`, `confirmed`, `completed`, `cancelled`, `no_show` |
+| `created_at` | `timestamptz` | Default `now()` |
+
+Proteções no banco:
+
+- **Trigger `appointments_set_end_time`**: recalcula `end_time` a partir de `services.duration_minutes` no insert/update, impedindo que o cliente “estenda” o atendimento. Também rejeita atendimento que cruzaria a meia-noite.
+- **Constraint `appointments_no_overlap`**: `EXCLUDE USING gist` sobre a data e o intervalo `[start_time, end_time)`, aplicada somente a `pending` e `confirmed`. É a garantia final contra duas reservas simultâneas no mesmo horário; cancelados não bloqueiam.
+- **Índices**: `appointments_date_status_idx` (data/hora dos ativos), `appointments_service_id_idx`, `appointments_customer_phone_idx` e `appointments_created_at_idx`.
+
+#### View pública `busy_slots`
+
+Expõe **apenas** `appointment_date`, `start_time` e `end_time` de agendamentos `pending`/`confirmed`. É intencionalmente `security definer` com `security_barrier`: a tabela `appointments` não tem `SELECT` para `anon`, mas a view pode projetar somente os horários ocupados. Nunca adicionar nome, telefone, observações ou `id` a essa projeção.
+
+#### Matriz de acesso inicial
+
+| Recurso | `anon` | `authenticated` (não-staff) | staff (`owner`/`staff`) |
+| --- | --- | --- | --- |
+| `services` | Lê somente ativos | Lê somente ativos | Lê todos + CRUD |
+| `appointments` | Sem `SELECT`; só `INSERT` pending | Sem `SELECT`; só `INSERT` pending | `SELECT`, `INSERT`, `UPDATE`, `DELETE` |
+| `busy_slots` | `SELECT` | `SELECT` | `SELECT` |
+
+Regras da política pública de inserção:
+
+- `status = 'pending'` e serviço ativo;
+- data entre hoje e 60 dias à frente;
+- pelo menos 4h de antecedência;
+- dentro do funcionamento (seg–sex 09h–19h; sáb 09h–14h; domingo fechado).
+
+O papel de staff é lido de `auth.jwt().app_metadata.role` (somente `owner`/`staff`). Esse campo não é editável pelo próprio usuário; `user_metadata` **não** concede acesso. A função `is_clinic_staff()` é `security definer`, com `search_path` fixo, e executável apenas por `authenticated`.
+
+**Pendências de segurança/operação:** rate limit ou captcha na reserva pública, limite de tentativas, tabela de feriados, buffer entre atendimentos e auditoria de alterações.
+
+### 4.3 Disponibilidade e bloqueio de horário
+
+- **Funcionamento:** segunda a sexta, 09h–19h; sábado, 09h–14h; domingos fechados. Feriados ainda não têm tabela própria (pendência).
+- **Fuso horário:** `appointment_date`, `start_time` e `end_time` são horários locais da clínica (`America/Sao_Paulo`). `created_at` é `timestamptz`.
+- **Grade:** a UI deve oferecer inícios a cada 30 minutos; a duração real do serviço prevalece. Um serviço de 75 min iniciado às 10:00 termina às 11:15.
+- **Duração:** `end_time` é calculado pelo banco a partir de `services.duration_minutes`. O cliente não consegue inflar o intervalo.
+- **Conflito:** um horário está ocupado se `[início, fim)` intersectar um agendamento `pending` ou `confirmed`. Intervalos adjacentes (um termina 11:00, outro começa 11:00) são permitidos.
+- **Cancelados:** `cancelled` não aparece em `busy_slots` nem na constraint de exclusão, liberando o slot imediatamente.
+- **Antecedência:** reservas no passado, com menos de 4h ou com mais de 60 dias são rejeitadas tanto na lib quanto na RLS.
+- **Disponibilidade pública:** consultada pela view `busy_slots`, que não expõe cliente, serviço ou observações.
+- **Concorrência:** a constraint `appointments_no_overlap` é a garantia final contra double booking. Duas requisições simultâneas não conseguem confirmar o mesmo horário, mesmo que passem pelo pré-check da lib.
+- **Buffer de 10 min:** previsto, mas **não implementado** nesta etapa; os intervalos bloqueados são exatamente `start_time`–`end_time`.
+- **Bloqueios manuais do dono:** almoço, folga e feriado ainda dependem de uma tabela futura (`schedule_blocks`); nesta etapa, apenas agendamentos ocupam a agenda.
+- **Status:** `pending` → `confirmed` → `completed`; alternativas `cancelled` e `no_show`. Apenas `pending` e `confirmed` ocupam a agenda; o público só cria `pending`.
+
+### 4.4 Fluxo do cliente
 
 1. O cliente acessa a landing page e escolhe um serviço, vendo duração e preço.
 2. Seleciona a data e um horário disponível para a duração completa do serviço.
-3. Informa nome e telefone (e e-mail, se quiser receber confirmação).
+3. Informa nome e telefone (e-mail ainda não é coletado).
 4. Revisa o resumo e confirma a reserva.
-5. O agendamento nasce `pending` e é confirmado pela clínica ou automaticamente, conforme configuração.
-6. O cliente pode cancelar ou reagendar respeitando a antecedência mínima.
+5. O agendamento nasce `pending`; a confirmação será feita pelo painel da clínica.
+6. O cliente poderá cancelar/reagendar em uma etapa futura, respeitando a antecedência mínima.
 
-> **Nesta versão:** os CTAs são âncoras de navegação. Nenhum dado é coletado ou persistido ainda.
+> **Nesta versão:** a landing continua apenas com âncoras de navegação. A camada `src/lib/appointments.js` já implementa `listActiveServices`, `getOccupiedSlots` e `createAppointment`; a página de reserva ainda não consome essas funções.
 
-### 4.4 Painel do dono
+**Contrato da camada de dados** (todas as funções devolvem `{ data, error }` e não lançam exceção):
 
-- Login restrito via Supabase Auth, com perfil `owner` ou `staff`.
+- `listActiveServices()`: serviços ativos, ordenados por nome.
+- `getOccupiedSlots(date)`: intervalos ocupados da data, ignorando cancelados.
+- `createAppointment({ serviceId, appointmentDate, startTime, customerName, customerPhone, notes })`: valida serviço, janela, funcionamento, antecedência e conflito; cria `pending`.
+- Códigos de erro previstos: `VALIDATION_ERROR`, `INVALID_DATE`, `INVALID_TIME`, `DATE_OUT_OF_RANGE`, `MIN_ADVANCE`, `CLOSED_DAY`, `OUTSIDE_BUSINESS_HOURS`, `SERVICE_NOT_FOUND`, `SLOT_CONFLICT`, `PERMISSION_DENIED` e `DATABASE_ERROR`.
+- **Modo demonstração:** sem Supabase configurado, usa serviços e agendamentos em memória. O seed fica no próximo dia útil (10:00 confirmado; 11:30 cancelado) e `resetMockAppointments()` restaura o estado. Nenhuma exceção é lançada por falta de credenciais.
+
+### 4.5 Painel do dono
+
+- Login via Supabase Auth e perfil `owner`/`staff` será implementado na próxima etapa; as políticas RLS já reconhecem esse papel.
 - Agenda diária e semanal com cliente, serviço, horário e status.
 - Criação manual de agendamento, confirmação, conclusão e marcação de no-show.
-- CRUD de serviços (duração e preço) e de bloqueios de horário.
-- Lista de clientes e histórico recente.
-- Indicadores iniciais: atendimentos da semana, taxa de ocupação, no-show e receita prevista.
-- Acesso limitado aos dados da própria clínica, garantido por RLS com `clinic_id`.
+- CRUD de serviços (duração e preço) já tem políticas de staff no banco; a UI será criada depois.
+- Bloqueios de horário, lista de clientes e histórico recente ainda pendentes.
+- Indicadores iniciais (atendimentos da semana, ocupação, no-show e receita prevista) ainda pendentes.
+- O schema é single-clinic; o acesso de staff é global nesta fase, não por `clinic_id`.
 
-### 4.5 Segurança e privacidade
+### 4.6 Segurança e privacidade
 
-- **RLS habilitado** em todas as tabelas expostas no schema público.
-- Cliente autenticado acessa apenas os próprios agendamentos; `owner`/`staff` acessam apenas a própria clínica.
+- **RLS habilitado** em `services` e `appointments`; grants restringem os verbos por papel.
+- `anon` lê apenas serviços ativos e a view `busy_slots`. **Não há `SELECT` público em `appointments`** — nome, telefone e observações ficam protegidos.
+- A reserva pública insere somente com `status = 'pending'` e passa pelas validações de data, horário, serviço ativo e antecedência.
+- O `id` da reserva é gerado no navegador para permitir a confirmação sem conceder leitura da tabela. A constraint de exclusão continua impedindo conflitos.
+- Staff é identificado por `app_metadata.role` (`owner`/`staff`). Testado que `user_metadata` não concede acesso.
 - A chave `service_role` **nunca** é usada no frontend, nem exposta em variáveis `VITE_*`.
 - Dados pessoais mínimos (LGPD): coletar apenas o necessário, permitir exclusão e não registrar telefone/e-mail em logs.
+- Na ausência de credenciais, `src/lib/appointments.js` usa somente estado em memória e não tenta conexão.
 - Segredos ficam fora do repositório em `.env.local` (ignorado pelo Git).
+- **Pendência:** limitar abuso da reserva pública (rate limit/captcha) antes de produção.
 
 ---
 
@@ -207,7 +286,7 @@ cp .env.example .env.local
 
 `.env`, `.env.local` e `.env.*.local` estão no `.gitignore`. O arquivo `.env.example` fica versionado, com valores vazios.
 
-**Comportamento sem configuração:** `src/lib/supabase.js` exporta `isSupabaseConfigured = false`, `supabase = null` e `getSupabaseClient()`, que lança um erro descritivo apenas se chamado. A UI continua funcionando em modo demonstração, sem quebrar o build.
+**Comportamento sem configuração:** `src/lib/supabase.js` exporta `isSupabaseConfigured = false`, `supabase = null` e `getSupabaseClient()`, que lança um erro descritivo apenas se chamado. A UI continua funcionando em modo demonstração e `src/lib/appointments.js` usa dados em memória, sem quebrar o build.
 
 ---
 
@@ -218,12 +297,24 @@ cp .env.example .env.local
 - **Componentes:** navegação fixa com menu mobile, hero com prévia de agendamento, catálogo de serviços, passo a passo, apresentação da clínica, CTA e rodapé.
 - **Responsividade:** layout de 1 coluna no mobile, 2–4 colunas a partir de `sm`/`lg`/`xl`.
 - **Acessibilidade:** HTML semântico, `aria-label` em ícones e controles, foco visível, contraste adequado e menu com `aria-expanded`.
-- **Estado atual:** dados de serviços, avaliações e contatos são **ilustrativos**. A integração real ainda não foi feita.
+- **Estado atual:** a landing page permanece visualmente inalterada e validada. Os dados exibidos nela (serviços, avaliações e contatos) ainda são ilustrativos; a UI de reserva ainda não consome `appointments.js`.
 - **Componentes reutilizáveis nesta fase:** `Logo`, `Header`, `Hero`, `Services`, `HowItWorks`, `About`, `CallToAction`, `Footer`. Tokens de cor e tipografia centralizados em `src/index.css`.
 
 ---
 
 ## 7. Histórico inicial
+
+### 2026-11-30 — v0.2.0 (camada de dados inicial)
+
+- Criado `supabase/schema.sql` com `services`, `appointments`, índices, trigger de duração, view pública `busy_slots`, constraint anti-overbooking e políticas RLS.
+- `end_time` passou a ser derivado da duração do serviço; preço usa `numeric(10,2)`.
+- Criada a identificação de staff via `app_metadata.role` (`owner`/`staff`) e revogado o acesso público de leitura a `appointments`.
+- Criado `src/lib/appointments.js` com `listActiveServices`, `getOccupiedSlots`, `createAppointment`, validações de janela/funcionamento/antecedência e estado mockado em memória para o modo demonstração.
+- Adicionado `resetMockAppointments()` para restaurar o seed de demonstração (próximo dia útil).
+- Schema aplicado e reaplicado com sucesso em PostgreSQL 16 descartável (idempotência validada).
+- Testes SQL: leitura pública apenas de serviços ativos; insert anônimo pending; view sem PII; conflito bloqueado por `EXCLUDE`; cancelado libera o slot; domingo, >60 dias, <4h e serviço inativo rejeitados; staff por `app_metadata` funciona e `user_metadata` não escala privilégio.
+- Testes de runtime no navegador/Vite: 4 serviços ativos, conflito `SLOT_CONFLICT`, serviço inativo, fora do horário, domingo, data inválida, criação bem-sucedida, ignore de cancelado e reset.
+- Landing page preservada; `npm run lint` e `npm run build` validados.
 
 ### 2026-11-30 — v0.1.0 (base inicial)
 
@@ -243,12 +334,12 @@ cp .env.example .env.local
 
 ## 8. Próximos passos
 
-1. **Supabase:** criar o projeto, rodar migrations (`clinics`, `profiles`, `services`, `appointments`, `schedule_blocks`) e habilitar RLS.
-2. **Constraint anti-overbooking:** `EXCLUDE USING gist` com `tstzrange(starts_at, ends_at + buffer)` por profissional.
-3. **Autenticação:** magic link para clientes e login do dono com perfil.
-4. **Fluxo de reserva:** conectar `pages/Booking.jsx` a uma função de disponibilidade que gere slots reais.
-5. **Painel do dono:** agenda diária/semanal, CRUD de serviços e bloqueios.
-6. **Testes:** regras de disponibilidade (unitários) e fluxo de reserva (integração).
+1. **Supabase:** aplicar `supabase/schema.sql` no SQL Editor, cadastrar os serviços e definir `app_metadata.role = 'owner'` para o dono.
+2. **Fluxo de reserva:** criar `pages/Booking.jsx` consumindo `listActiveServices` e `getOccupiedSlots`; conectar o formulário a `createAppointment`.
+3. **Autenticação:** magic link para clientes e login do dono; tela de login e `AuthContext`.
+4. **Painel do dono:** agenda diária/semanal, CRUD de serviços, confirmação e no-show.
+5. **Bloqueios e buffer:** tabela `schedule_blocks`, buffer de 10 min e tabela de feriados.
+6. **Robustez:** rate limit/captcha na reserva pública, testes unitários da disponibilidade e teste de integração com Supabase real.
 7. **Deploy:** Vercel/Netlify com as variáveis configuradas no painel do provedor.
 8. **Notificações:** e-mail transacional de confirmação e lembrete (pós-MVP).
 
@@ -258,10 +349,12 @@ cp .env.example .env.local
 
 ```bash
 npm install
-cp .env.example .env.local   # opcional nesta fase de UI
+cp .env.example .env.local   # opcional para o modo demonstração
 npm run dev                  # http://localhost:5173
 npm run build                # validação de produção
 npm run lint
 ```
+
+Para usar o Supabase real: execute `supabase/schema.sql` no SQL Editor do projeto, preencha `.env.local` e cadastre os serviços iniciais. As reservas de demonstração continuam disponíveis quando as variáveis estão vazias.
 
 Requisitos: Node.js 20+ (recomendado 24) e npm.

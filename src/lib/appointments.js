@@ -1,0 +1,567 @@
+import { supabase } from './supabase'
+
+/**
+ * Camada de dados de serviços e agendamentos.
+ *
+ * Todas as funções resolvem com `{ data, error }` e nunca lançam exceções:
+ * - modo real: erros do Supabase são traduzidos para um código estável;
+ * - modo demonstração (`supabase === null`): usa um estado em memória, com
+ *   serviços e agendamentos de exemplo, para a UI funcionar sem backend.
+ *
+ * O seed de demonstração fica sempre no próximo dia útil, às 10:00
+ * (confirmado) e 11:30 (cancelado), permitindo testar conflito e cancelamento
+ * de forma previsível.
+ */
+
+const CLINIC_TIME_ZONE = 'America/Sao_Paulo'
+const BOOKING_WINDOW_DAYS = 60
+const MIN_ADVANCE_HOURS = 4
+const WEEKDAY_OPEN_MINUTES = 9 * 60
+const WEEKDAY_CLOSE_MINUTES = 19 * 60
+const SATURDAY_CLOSE_MINUTES = 14 * 60
+
+const ACTIVE_STATUSES = ['pending', 'confirmed']
+
+const DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/
+const TIME_PATTERN = /^([01]\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?$/
+
+const MOCK_SERVICES = [
+  {
+    id: '11111111-1111-4111-8111-111111111111',
+    name: 'Limpeza de pele profunda',
+    duration_minutes: 60,
+    price: 180,
+    active: true,
+    created_at: '2026-01-01T12:00:00.000Z',
+  },
+  {
+    id: '22222222-2222-4222-8222-222222222222',
+    name: 'Peeling de diamante',
+    duration_minutes: 50,
+    price: 220,
+    active: true,
+    created_at: '2026-01-01T12:00:00.000Z',
+  },
+  {
+    id: '33333333-3333-4333-8333-333333333333',
+    name: 'Microagulhamento',
+    duration_minutes: 75,
+    price: 350,
+    active: true,
+    created_at: '2026-01-01T12:00:00.000Z',
+  },
+  {
+    id: '44444444-4444-4444-8444-444444444444',
+    name: 'Drenagem linfática',
+    duration_minutes: 60,
+    price: 160,
+    active: true,
+    created_at: '2026-01-01T12:00:00.000Z',
+  },
+  {
+    id: '55555555-5555-4555-8555-555555555555',
+    name: 'Radiofrequência (inativa)',
+    duration_minutes: 60,
+    price: 280,
+    active: false,
+    created_at: '2026-01-01T12:00:00.000Z',
+  },
+]
+
+let mockAppointments = []
+let mockSequence = 0
+
+const clinicClock = new Intl.DateTimeFormat('en-GB', {
+  timeZone: CLINIC_TIME_ZONE,
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+})
+
+function errorResult(code, message) {
+  return { data: null, error: { code, message } }
+}
+
+function listErrorResult(code, message) {
+  return { data: [], error: { code, message } }
+}
+
+function getClinicNow() {
+  const parts = Object.fromEntries(
+    clinicClock
+      .formatToParts(new Date())
+      .filter((part) => part.type !== 'literal')
+      .map((part) => [part.type, part.value]),
+  )
+
+  return {
+    date: `${parts.year}-${parts.month}-${parts.day}`,
+    minutes: Number(parts.hour) * 60 + Number(parts.minute),
+  }
+}
+
+function addDays(dateIso, days) {
+  const date = new Date(`${dateIso}T12:00:00.000Z`)
+  date.setUTCDate(date.getUTCDate() + days)
+  return date.toISOString().slice(0, 10)
+}
+
+function getWeekday(dateIso) {
+  return new Date(`${dateIso}T12:00:00.000Z`).getUTCDay()
+}
+
+function isValidDate(dateIso) {
+  if (typeof dateIso !== 'string' || !DATE_PATTERN.test(dateIso)) return false
+
+  const date = new Date(`${dateIso}T12:00:00.000Z`)
+  return (
+    !Number.isNaN(date.getTime()) &&
+    date.toISOString().slice(0, 10) === dateIso
+  )
+}
+
+function normalizeTime(value) {
+  if (typeof value !== 'string') return null
+
+  const match = value.trim().match(TIME_PATTERN)
+  return match ? `${match[1]}:${match[2]}` : null
+}
+
+function timeToMinutes(value) {
+  const [hours, minutes] = value.split(':').map(Number)
+  return hours * 60 + minutes
+}
+
+function minutesToTime(minutes) {
+  const hours = Math.floor(minutes / 60)
+  const mins = minutes % 60
+  return `${String(hours).padStart(2, '0')}:${String(mins).padStart(2, '0')}`
+}
+
+function getBusinessCloseMinutes(dateIso) {
+  const weekday = getWeekday(dateIso)
+
+  if (weekday === 0) return null // domingo fechado
+  if (weekday === 6) return SATURDAY_CLOSE_MINUTES
+
+  return WEEKDAY_CLOSE_MINUTES
+}
+
+function getNextOpenDay() {
+  let candidate = addDays(getClinicNow().date, 1)
+
+  while (getBusinessCloseMinutes(candidate) === null) {
+    candidate = addDays(candidate, 1)
+  }
+
+  return candidate
+}
+
+function getMinimumStart() {
+  const now = getClinicNow()
+  const totalMinutes = now.minutes + MIN_ADVANCE_HOURS * 60
+
+  return {
+    date: addDays(now.date, Math.floor(totalMinutes / 1440)),
+    minutes: totalMinutes % 1440,
+  }
+}
+
+function rangesOverlap(startA, endA, startB, endB) {
+  return startA < endB && startB < endA
+}
+
+function generateUuid() {
+  if (globalThis.crypto?.randomUUID) {
+    return globalThis.crypto.randomUUID()
+  }
+
+  // Fallback para ambientes sem Web Crypto (não usado em navegadores atuais).
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (char) => {
+    const random = (Math.random() * 16) | 0
+    const value = char === 'x' ? random : (random & 0x3) | 0x8
+    return value.toString(16)
+  })
+}
+
+function mapDatabaseError(error, fallbackMessage) {
+  switch (error?.code) {
+    case '23P01':
+      return {
+        code: 'SLOT_CONFLICT',
+        message:
+          'Este horário acabou de ser reservado. Escolha outro horário disponível.',
+      }
+    case '23503':
+      return {
+        code: 'SERVICE_NOT_FOUND',
+        message: 'O serviço selecionado não está mais disponível.',
+      }
+    case '23514':
+    case '22007':
+      return {
+        code: 'VALIDATION_ERROR',
+        message: 'Os dados do agendamento não são válidos. Revise e tente novamente.',
+      }
+    case '42501':
+      return {
+        code: 'PERMISSION_DENIED',
+        message:
+          'Não foi possível concluir a reserva. Entre em contato com a clínica.',
+      }
+    default:
+      return {
+        code: 'DATABASE_ERROR',
+        message: fallbackMessage,
+      }
+  }
+}
+
+function buildMockAppointments() {
+  const seedDate = getNextOpenDay()
+  const createdAt = '2026-01-01T12:00:00.000Z'
+
+  return [
+    {
+      id: 'demo-seed-1',
+      service_id: MOCK_SERVICES[0].id,
+      appointment_date: seedDate,
+      start_time: '10:00',
+      end_time: '11:00',
+      customer_name: 'Cliente demonstração',
+      customer_phone: '11999990000',
+      notes: null,
+      status: 'confirmed',
+      created_at: createdAt,
+    },
+    {
+      id: 'demo-seed-2',
+      service_id: MOCK_SERVICES[1].id,
+      appointment_date: seedDate,
+      start_time: '11:30',
+      end_time: '12:20',
+      customer_name: 'Cliente demonstração',
+      customer_phone: '11999990001',
+      notes: null,
+      status: 'cancelled',
+      created_at: createdAt,
+    },
+  ]
+}
+
+function seedMockState() {
+  mockAppointments = buildMockAppointments()
+  mockSequence = 0
+}
+
+seedMockState()
+
+/**
+ * Restaura os dados de demonstração. Útil em testes e em um eventual botão
+ * "reiniciar demonstração"; não afeta o Supabase real.
+ */
+export function resetMockAppointments() {
+  seedMockState()
+}
+
+function normalizeServices(services) {
+  return services
+    .filter((service) => service.active)
+    .map((service) => ({ ...service }))
+    .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'))
+}
+
+async function fetchOccupiedSlots(appointmentDate) {
+  if (!supabase) {
+    return {
+      data: mockAppointments
+        .filter(
+          (appointment) =>
+            appointment.appointment_date === appointmentDate &&
+            ACTIVE_STATUSES.includes(appointment.status),
+        )
+        .map((appointment) => ({
+          appointment_date: appointment.appointment_date,
+          start_time: appointment.start_time,
+          end_time: appointment.end_time,
+        }))
+        .sort((a, b) => a.start_time.localeCompare(b.start_time)),
+      error: null,
+    }
+  }
+
+  const { data, error } = await supabase
+    .from('busy_slots')
+    .select('appointment_date, start_time, end_time')
+    .eq('appointment_date', appointmentDate)
+    .order('start_time', { ascending: true })
+
+  if (error) {
+    const mapped = mapDatabaseError(
+      error,
+      'Não foi possível consultar a agenda.',
+    )
+    return listErrorResult(mapped.code, mapped.message)
+  }
+
+  const slots = (data ?? [])
+    .map((slot) => ({
+      appointment_date: slot.appointment_date,
+      start_time: normalizeTime(slot.start_time),
+      end_time: normalizeTime(slot.end_time),
+    }))
+    .filter((slot) => slot.start_time && slot.end_time)
+
+  return { data: slots, error: null }
+}
+
+/**
+ * Lista os serviços ativos, ordenados por nome.
+ * Retorna { data: Service[], error }.
+ */
+export async function listActiveServices() {
+  if (!supabase) {
+    return { data: normalizeServices(MOCK_SERVICES), error: null }
+  }
+
+  const { data, error } = await supabase
+    .from('services')
+    .select('id, name, duration_minutes, price, active, created_at')
+    .eq('active', true)
+    .order('name', { ascending: true })
+
+  if (error) {
+    return {
+      data: [],
+      error: mapDatabaseError(error, 'Não foi possível carregar os serviços.'),
+    }
+  }
+
+  return { data: data ?? [], error: null }
+}
+
+/**
+ * Retorna os intervalos já ocupados em uma data (somente pending/confirmed,
+ * portanto cancelados não bloqueiam). Cada item traz start_time e end_time,
+ * que refletem a duração integral do serviço reservado.
+ *
+ * Retorna { data: Array<{ appointment_date, start_time, end_time }>, error }.
+ */
+export async function getOccupiedSlots(appointmentDate) {
+  if (!isValidDate(appointmentDate)) {
+    return listErrorResult(
+      'INVALID_DATE',
+      'Informe uma data válida no formato AAAA-MM-DD.',
+    )
+  }
+
+  return fetchOccupiedSlots(appointmentDate)
+}
+
+/**
+ * Cria uma reserva pending verificando serviço ativo, janela de agendamento,
+ * horário de funcionamento, antecedência mínima e conflito de horário.
+ *
+ * O `id` é gerado no cliente para que a confirmação não dependa de um SELECT
+ * público em appointments (a tabela não é legível por anon). Em produção, a
+ * constraint de exclusão do banco é a garantia final contra double booking.
+ *
+ * @param {{
+ *   serviceId: string,
+ *   appointmentDate: string,
+ *   startTime: string,
+ *   customerName: string,
+ *   customerPhone: string,
+ *   notes?: string,
+ * }} input
+ * @returns {Promise<{ data: object | null, error: { code: string, message: string } | null }>}
+ */
+export async function createAppointment(input) {
+  const serviceId = typeof input?.serviceId === 'string' ? input.serviceId.trim() : ''
+  const appointmentDate = input?.appointmentDate
+  const startTime = normalizeTime(input?.startTime)
+  const customerName =
+    typeof input?.customerName === 'string' ? input.customerName.trim() : ''
+  const customerPhone =
+    typeof input?.customerPhone === 'string' ? input.customerPhone.trim() : ''
+  const notes = typeof input?.notes === 'string' ? input.notes.trim() : ''
+
+  if (!serviceId) {
+    return errorResult('VALIDATION_ERROR', 'Selecione um serviço.')
+  }
+
+  if (!isValidDate(appointmentDate)) {
+    return errorResult(
+      'INVALID_DATE',
+      'Informe uma data válida no formato AAAA-MM-DD.',
+    )
+  }
+
+  if (!startTime) {
+    return errorResult('INVALID_TIME', 'Informe um horário válido no formato HH:MM.')
+  }
+
+  if (customerName.length < 2 || customerName.length > 120) {
+    return errorResult(
+      'VALIDATION_ERROR',
+      'Informe o nome completo (entre 2 e 120 caracteres).',
+    )
+  }
+
+  if (customerPhone.length < 8 || customerPhone.length > 30) {
+    return errorResult(
+      'VALIDATION_ERROR',
+      'Informe um telefone válido com DDD (entre 8 e 30 caracteres).',
+    )
+  }
+
+  if (notes.length > 1000) {
+    return errorResult(
+      'VALIDATION_ERROR',
+      'As observações devem ter no máximo 1000 caracteres.',
+    )
+  }
+
+  const today = getClinicNow().date
+  const latestDate = addDays(today, BOOKING_WINDOW_DAYS)
+
+  if (appointmentDate < today) {
+    return errorResult('DATE_OUT_OF_RANGE', 'Não é possível agendar em uma data passada.')
+  }
+
+  if (appointmentDate > latestDate) {
+    return errorResult(
+      'DATE_OUT_OF_RANGE',
+      `Agendamentos podem ser feitos com até ${BOOKING_WINDOW_DAYS} dias de antecedência.`,
+    )
+  }
+
+  const startMinutes = timeToMinutes(startTime)
+  const minimumStart = getMinimumStart()
+
+  if (
+    appointmentDate < minimumStart.date ||
+    (appointmentDate === minimumStart.date &&
+      startMinutes < minimumStart.minutes)
+  ) {
+    return errorResult(
+      'MIN_ADVANCE',
+      `Agende com pelo menos ${MIN_ADVANCE_HOURS} horas de antecedência.`,
+    )
+  }
+
+  const businessClose = getBusinessCloseMinutes(appointmentDate)
+
+  if (businessClose === null) {
+    return errorResult(
+      'CLOSED_DAY',
+      'A clínica não atende aos domingos. Escolha outro dia.',
+    )
+  }
+
+  let service = null
+
+  if (!supabase) {
+    service = MOCK_SERVICES.find(
+      (mockService) => mockService.id === serviceId && mockService.active,
+    )
+  } else {
+    const { data, error } = await supabase
+      .from('services')
+      .select('id, name, duration_minutes, price, active')
+      .eq('id', serviceId)
+      .eq('active', true)
+      .maybeSingle()
+
+    if (error) {
+      return {
+        data: null,
+        error: mapDatabaseError(
+          error,
+          'Não foi possível validar o serviço selecionado.',
+        ),
+      }
+    }
+
+    service = data
+  }
+
+  if (!service) {
+    return errorResult(
+      'SERVICE_NOT_FOUND',
+      'O serviço selecionado não está disponível.',
+    )
+  }
+
+  const endMinutes = startMinutes + service.duration_minutes
+
+  if (
+    startMinutes < WEEKDAY_OPEN_MINUTES ||
+    endMinutes > businessClose
+  ) {
+    return errorResult(
+      'OUTSIDE_BUSINESS_HOURS',
+      'O horário escolhido está fora do funcionamento da clínica.',
+    )
+  }
+
+  const occupied = await fetchOccupiedSlots(appointmentDate)
+
+  if (occupied.error) {
+    return { data: null, error: occupied.error }
+  }
+
+  const hasConflict = occupied.data.some((slot) => {
+    const slotStart = timeToMinutes(slot.start_time)
+    const slotEnd = timeToMinutes(slot.end_time)
+    return rangesOverlap(startMinutes, endMinutes, slotStart, slotEnd)
+  })
+
+  if (hasConflict) {
+    return errorResult(
+      'SLOT_CONFLICT',
+      'Este horário já está reservado. Escolha outro horário disponível.',
+    )
+  }
+
+  const startsAt = minutesToTime(startMinutes)
+  const endsAt = minutesToTime(endMinutes)
+  const createdAt = new Date().toISOString()
+  const id = supabase
+    ? generateUuid()
+    : `demo-appointment-${String(++mockSequence).padStart(3, '0')}`
+
+  const payload = {
+    id,
+    service_id: service.id,
+    appointment_date: appointmentDate,
+    start_time: startsAt,
+    end_time: endsAt,
+    customer_name: customerName,
+    customer_phone: customerPhone,
+    notes: notes || null,
+    status: 'pending',
+  }
+
+  if (!supabase) {
+    const appointment = { ...payload, created_at: createdAt }
+    mockAppointments.push(appointment)
+    return { data: { ...appointment }, error: null }
+  }
+
+  // Sem `.select()`: anon não tem SELECT em appointments. O id gerado no
+  // cliente permite devolver a confirmação sem expor a tabela.
+  const { error } = await supabase.from('appointments').insert(payload)
+
+  if (error) {
+    return {
+      data: null,
+      error: mapDatabaseError(error, 'Não foi possível concluir o agendamento.'),
+    }
+  }
+
+  return { data: { ...payload, created_at: createdAt }, error: null }
+}
