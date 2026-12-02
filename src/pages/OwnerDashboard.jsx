@@ -8,6 +8,7 @@ import {
   Info,
   LoaderCircle,
   Lock,
+  LogOut,
   RefreshCw,
   ShieldCheck,
   Wallet,
@@ -23,11 +24,13 @@ import {
 import { getClinicNow, getDefaultBookingDate } from '../lib/booking'
 import { formatDateLong, formatPrice } from '../lib/format'
 import { isSupabaseConfigured } from '../lib/supabase'
+import { useAuth } from '../hooks/useAuth'
 
 const currentYear = new Date().getFullYear()
 const REVENUE_STATUSES = ['pending', 'confirmed', 'completed']
 
 export default function OwnerDashboard() {
+  const { signOut } = useAuth()
   const today = getClinicNow().date
   const demoDate = getDefaultBookingDate()
   const [date, setDate] = useState(() =>
@@ -40,6 +43,8 @@ export default function OwnerDashboard() {
   const [updatingId, setUpdatingId] = useState(null)
   const [updatingStatus, setUpdatingStatus] = useState(null)
   const [feedback, setFeedback] = useState(null)
+  const [isLoggingOut, setIsLoggingOut] = useState(false)
+  const [logoutError, setLogoutError] = useState(null)
 
   useEffect(() => {
     if (!date) return undefined
@@ -117,6 +122,28 @@ export default function OwnerDashboard() {
     setReloadKey((key) => key + 1)
   }
 
+  async function handleLogout() {
+    if (isLoggingOut) return
+
+    setIsLoggingOut(true)
+    setLogoutError(null)
+
+    try {
+      const { error } = await signOut()
+
+      if (error) {
+        setLogoutError(error.message)
+        return
+      }
+
+      window.location.hash = '#/login'
+    } catch {
+      setLogoutError('Não foi possível sair do painel agora.')
+    } finally {
+      setIsLoggingOut(false)
+    }
+  }
+
   async function handleUpdate(appointmentId, nextStatus) {
     if (updatingId) return
 
@@ -175,13 +202,31 @@ export default function OwnerDashboard() {
     <div className="min-h-screen bg-cream">
       <header className="sticky top-0 z-40 border-b border-sand/70 bg-cream/90 backdrop-blur-md">
         <div className="container-page flex h-20 items-center justify-between gap-4">
-          <Logo />
+          <Logo compact />
 
           <div className="flex items-center gap-2 sm:gap-3">
             <span className="hidden items-center gap-1.5 rounded-full border border-emerald-soft bg-emerald-soft/50 px-3 py-1.5 text-[0.65rem] font-medium tracking-[0.12em] text-emerald-deep uppercase sm:inline-flex">
               <ShieldCheck className="size-3.5" aria-hidden="true" />
               Painel do dono
             </span>
+            <button
+              type="button"
+              onClick={handleLogout}
+              disabled={isLoggingOut}
+              aria-label="Sair do painel"
+              title="Sair do painel"
+              className="inline-flex size-10 items-center justify-center gap-1.5 rounded-full border border-sand bg-ivory text-xs font-medium text-ink transition-colors hover:bg-cream disabled:cursor-not-allowed disabled:opacity-60 sm:size-auto sm:px-3.5 sm:py-2"
+            >
+              {isLoggingOut ? (
+                <LoaderCircle
+                  className="size-3.5 animate-spin"
+                  aria-hidden="true"
+                />
+              ) : (
+                <LogOut className="size-3.5" aria-hidden="true" />
+              )}
+              <span className="hidden sm:inline">Sair</span>
+            </button>
             <a
               href="#inicio"
               aria-label="Voltar ao site"
@@ -195,6 +240,19 @@ export default function OwnerDashboard() {
       </header>
 
       <main className="container-page py-10 sm:py-14">
+        {logoutError && (
+          <div
+            role="alert"
+            className="mb-5 flex items-start gap-3 rounded-2xl border border-red-200 bg-red-50/60 p-4 text-sm text-red-800"
+          >
+            <AlertCircle
+              className="mt-0.5 size-4 shrink-0"
+              aria-hidden="true"
+            />
+            <p className="leading-relaxed">{logoutError}</p>
+          </div>
+        )}
+
         <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
           <div className="max-w-2xl">
             <p className="inline-flex items-center gap-3 text-[0.65rem] font-medium tracking-[0.24em] text-gold uppercase">

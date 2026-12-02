@@ -3,8 +3,8 @@
 > Documentação viva do projeto. Atualize este arquivo a cada mudança relevante de escopo, regra de negócio ou arquitetura.
 
 **Última atualização:** 02/12/2026
-**Versão:** 0.5.0 — base do painel do dono
-**Status:** landing, fluxo de reserva e PWA validados; painel do dono com agenda do dia e gestão de status implementado. Login/Auth e automações do painel ainda pendentes.
+**Versão:** 0.6.0 — autenticação e login do dono
+**Status:** landing, reserva, painel e PWA validados; login por e-mail/senha, sessão e logout implementados. Teste de escrita real com sessão staff e demais automações do painel ainda pendentes.
 
 ---
 
@@ -38,7 +38,8 @@ Criar um mini app SaaS de agendamento online para uma clínica de estética, no 
 - Fluxo de agendamento do cliente implementado na seção `#agendar` (serviço → data → horário → dados → confirmação).
 - Painel do dono com agenda por data, resumo do dia e alteração de status (base implementada em modo demonstração e via RLS).
 - Regras de disponibilidade e bloqueio de horários concorrentes.
-- Autenticação de cliente/dono e login do painel ainda pendentes.
+- Login do dono com e-mail/senha via Supabase Auth, sessão persistente e logout.
+- Autenticação de clientes ainda pendente.
 
 **Fora do MVP:**
 - Pagamento online e cobrança de sinal.
@@ -58,7 +59,7 @@ Criar um mini app SaaS de agendamento online para uma clínica de estética, no 
 | PWA | Web App Manifest + service worker próprio | Sem plugin adicional; `public/manifest.webmanifest` e `public/sw.js` |
 | Estilização | Tailwind CSS 4 | Plugin `@tailwindcss/vite`, tokens em `src/index.css` |
 | Ícones | lucide-react | Traços finos, combinando com a identidade |
-| Backend/Auth | Supabase (PostgreSQL, Auth, RLS) | Schema/RLS, reserva e painel conectados; tela de login/Auth pendente |
+| Backend/Auth | Supabase (PostgreSQL, Auth, RLS) | Schema/RLS, reserva, login e painel conectados; teste de escrita real com staff pendente |
 | Lint | Oxlint | `npm run lint` |
 | Runtime | Node.js 24 · npm | — |
 | Tipografia | Cormorant Garamond + Inter | Carregadas via Google Fonts, com fallback local |
@@ -119,7 +120,13 @@ O projeto usa **JavaScript (JSX)** nesta fase. A camada de acesso ao Supabase fi
     │   └── Footer.jsx         # contato, horários e status da integração
     ├── pages/
     │   ├── Home.jsx
+    │   ├── OwnerLogin.jsx      # rota #/login
     │   └── OwnerDashboard.jsx  # rota #/painel
+    ├── context/
+    │   ├── authContext.js      # createContext
+    │   └── AuthProvider.jsx    # sessão + login/logout
+    ├── hooks/
+    │   └── useAuth.js
     └── lib/
         ├── appointments.js    # serviços, horários ocupados e reserva
         ├── booking.js         # geração de slots e regras de agenda
@@ -133,13 +140,11 @@ O projeto usa **JavaScript (JSX)** nesta fase. A camada de acesso ao Supabase fi
 ```text
 src/
 ├── pages/
-│   └── Login.jsx              # magic link / autenticação
+│   └── ForgotPassword.jsx     # recuperação de senha (futuro)
 ├── components/
 │   └── dashboard/             # ServiceForm, BlockForm, agenda semanal
-├── context/
-│   └── AuthContext.jsx
 └── hooks/
-    └── useAuth.js
+    └── useOwnerAgenda.js
 
 supabase/
 ├── schema.sql                 # versão atual
@@ -305,13 +310,26 @@ O painel base está disponível em **`#/painel`** (link “Painel do dono” no 
 - **Feedback:** botão com spinner e bloqueio durante a atualização; mensagem de sucesso no card e erro amigável; indicadores são recalculados na hora.
 - **Dados:** `listAppointmentsByDate(date)` e `updateAppointmentStatus(id, status)` em `src/lib/appointments.js` reutilizam o Supabase quando configurado e o estado em memória no modo demonstração.
 - **Demonstração:** o seed do próximo dia útil aparece com 10:00 confirmado e 11:30 cancelado. Reservas feitas no fluxo do cliente nesta mesma sessão entram na agenda; alterações de status são simuladas.
-- **Acesso real:** a leitura/escrita em `appointments` passa pela RLS de staff. Sem sessão autenticada, o painel mostra “Acesso restrito ao painel” e não renderiza dados. A tela de login e o `AuthContext` serão implementados na próxima etapa.
+- **Acesso real:** o painel é protegido por login. A leitura/escrita em `appointments` passa pela RLS de staff, e a sessão do Supabase Auth é recuperada ao carregar o app. Sem sessão, o usuário é levado a `#/login`; sem papel `owner`/`staff`, o acesso é negado.
+- **Logout:** botão visível “Sair” no header do painel (ícone no mobile), com loading e erro amigável.
 - **Responsividade:** cards de métricas em coluna no mobile e três colunas a partir de `sm`; agenda em cards empilhados, sem overflow em 320, 390 e 1440 px.
 - **Navegação:** rota por hash (`#/painel`) com link de volta ao site; funciona offline no modo demonstração e não exige rewrite no hosting.
 
-**Ainda pendente:** login real, agenda semanal, criação manual de agendamento, CRUD de serviços, bloqueios, lista de clientes, no-show e relatórios. O schema é single-clinic; o acesso de staff é global nesta fase, não por `clinic_id`.
+**Ainda pendente:** recuperação de senha, agenda semanal, criação manual de agendamento, CRUD de serviços, bloqueios, lista de clientes, no-show e relatórios. O schema é single-clinic; o acesso de staff é global nesta fase, não por `clinic_id`.
 
-### 4.6 Segurança e privacidade
+### 4.6 Autenticação e login
+
+- **Contexto:** `AuthProvider` em `src/context/AuthProvider.jsx`, consumido por `useAuth()` em `src/hooks/useAuth.js`. O contexto expõe `user`, `session`, `isLoading`, `isAuthenticated`, `isStaff`, `isDemoMode`, `signIn`, `signInDemo` e `signOut`.
+- **Sessão:** no modo Supabase, o provider hidrata com `supabase.auth.getSession()` e acompanha mudanças com `supabase.auth.onAuthStateChange` (login, logout, refresh/expiração).
+- **Login real:** tela `#/login` com e-mail e senha via `signInWithPassword`, botão de mostrar/ocultar senha, estado de carregamento e erros amigáveis para credenciais inválidas, e-mail não confirmado, excesso de tentativas e falha de rede.
+- **Acesso:** apenas contas com `app_metadata.role` `owner` ou `staff` entram. Uma conta autenticada sem esse papel é bloqueada; se uma sessão não-staff já existir, a tela mostra acesso negado e permite sair.
+- **Rotas:** `#/login` exibe o login; `#/painel` é protegido e redireciona para `#/login` sem sessão; após autenticar, volta ao painel e recarrega a agenda via RLS. `#/login` com sessão staff redireciona ao painel.
+- **Logout:** `signOut()` limpa a sessão do Supabase (ou a demonstração), e o botão “Sair” no header do painel leva de volta ao login.
+- **Modo demonstração:** o login por e-mail/senha continua visível, mas o caminho real exige Supabase. Um botão “Entrar no modo demonstração” cria uma sessão local em `sessionStorage`, com papel owner simulado; ela sobrevive a reload na mesma aba e é apagada no logout.
+- **Segurança:** a senha é enviada diretamente ao Supabase Auth; o app não armazena senha, não registra credenciais em log e nunca usa a chave `service_role`.
+- **Validação real:** login com credenciais inválidas retornou “E-mail ou senha incorretos” sem abrir o painel. O login com uma conta staff válida depende de credenciais reais e fica para o teste de staging.
+
+### 4.7 Segurança e privacidade
 
 - **RLS habilitado** em `services` e `appointments`; grants restringem os verbos por papel.
 - `anon` lê apenas serviços ativos e a view `busy_slots`. **Não há `SELECT` público em `appointments`** — nome, telefone e observações ficam protegidos.
@@ -323,6 +341,8 @@ O painel base está disponível em **`#/painel`** (link “Painel do dono” no 
 - Na ausência de credenciais, `src/lib/appointments.js` usa somente estado em memória e não tenta conexão.
 - Segredos ficam fora do repositório em `.env.local` (ignorado pelo Git).
 - O painel do dono lê e atualiza `appointments` somente via RLS de staff; a chave anon sozinha não permite listar clientes nem alterar status. O teste sem sessão retornou “Acesso restrito” sem dados.
+- A autenticação usa Supabase Auth com e-mail/senha; a sessão é persistida pelo SDK e validada por `onAuthStateChange`. Rotas privadas só renderizam o painel com sessão e papel `owner`/`staff`.
+- O modo demonstração simula a sessão em `sessionStorage` apenas quando não há Supabase configurado; não cria token nem acessa API.
 - **Pendência:** limitar abuso da reserva pública (rate limit/captcha) antes de produção.
 
 ---
@@ -357,8 +377,9 @@ cp .env.example .env.local
 - **Tipografia:** títulos em Cormorant Garamond (serifada, elegante) e corpo em Inter.
 - **Componentes:** navegação fixa com menu mobile, hero com prévia de agendamento, catálogo de serviços, passo a passo, apresentação da clínica, CTA e rodapé.
 - **Agendamento:** seção com stepper (Serviço → Data e horário → Seus dados), cards de serviço, date picker, grade de slots, formulário, resumo lateral e confirmação. Estados de loading, vazio, erro e sucesso são visuais e acessíveis.
-- **Painel do dono:** rota `#/painel` com header próprio, resumo em cards, filtro por data, lista de agendamentos e ações de status com loading/sucesso/erro. Link discreto “Painel do dono” no rodapé da landing.
-- **Responsividade:** layout de 1 coluna no mobile, 2–4 colunas a partir de `sm`/`lg`/`xl`. Landing, agendamento e painel sem overflow horizontal em 320, 390 e 1440 px (ajustes com `min-w-0`). No mobile, o resumo do agendamento precede o formulário e o header do painel usa ação compacta.
+- **Login:** rota `#/login` com card em duas colunas no desktop, painel esmeralda decorativo, formulário acessível, mostrar/ocultar senha, loading, erros e acesso de demonstração em um clique.
+- **Painel do dono:** rota `#/painel` com header próprio (incluindo Sair), resumo em cards, filtro por data, lista de agendamentos e ações de status com loading/sucesso/erro. Link “Painel do dono” no rodapé da landing aponta para o login.
+- **Responsividade:** layout de 1 coluna no mobile, 2–4 colunas a partir de `sm`/`lg`/`xl`. Landing, agendamento, login e painel sem overflow horizontal em 320, 390 e 1440 px (ajustes com `min-w-0`). No mobile, o resumo do agendamento precede o formulário, os headers usam ações compactas e o logo do painel oculta o subtítulo abaixo de 360 px.
 - **PWA:** manifesto, ícones any/maskable, meta tags mobile/desktop e service worker de produção; a landing pode ser instalada e aberta offline após a primeira visita.
 - **Acessibilidade:** HTML semântico, `aria-label` em ícones e controles, foco visível, contraste adequado e menu com `aria-expanded`.
 - **Estado atual:** a landing mantém a identidade validada e o fluxo `#agendar` está funcional. Os cards estáticos de serviço continuam ilustrativos; o fluxo busca os serviços ativos da camada de dados (Supabase ou mock).
@@ -378,16 +399,28 @@ cp .env.example .env.local
   - requisições cross-origin e rotas `/rest/`, `/auth/` e `/storage/` não são interceptadas nem cacheadas;
   - no `activate`, versões antigas do cache são removidas.
 - **Registro:** `src/lib/registerServiceWorker.js`, chamado em `main.jsx`, registra apenas em produção (`import.meta.env.PROD`). O modo dev com HMR não recebe service worker; falhas de registro são silenciosas.
-- **Versão do cache:** `lumiere-estetica-v3`. Incremente ao mudar a estratégia de cache, os ícones ou o shell.
+- **Versão do cache:** `lumiere-estetica-v4`. Incremente ao mudar a estratégia de cache, os ícones ou o shell.
 - **Instalação:** no Android/Chrome, menu → “Instalar app”; no desktop Chrome/Edge, ícone de instalação na barra de endereços; no iPhone/iPad, Safari → Compartilhar → “Adicionar à Tela de Início”. Requer HTTPS (ou `localhost`).
-- **Offline:** depois da primeira visita, landing, fluxo de agendamento, painel e assets ficam disponíveis. Em modo demonstração é possível navegar e usar o painel offline; fontes do Google e APIs do Supabase continuam dependendo de rede.
+- **Offline:** depois da primeira visita, landing, agendamento, login, painel e assets ficam disponíveis. Em modo demonstração é possível autenticar com um clique e usar o painel offline; fontes do Google e APIs do Supabase continuam dependendo de rede.
 - **Atalhos:** o manifesto oferece “Agendar horário” (`/#agendar`) e “Painel do dono” (`/#/painel`).
 - **Limites desta etapa:** sem push notifications, background sync ou aviso de nova versão; deployments devem ser na raiz do domínio (paths absolutos).
-- **Validação:** Chrome reportou `installabilityErrors: []`; manifest e ícones responderam 200; service worker ativado com cache v3; reload offline serviu landing, agendamento e painel com o bundle em cache.
+- **Validação:** Chrome reportou `installabilityErrors: []`; manifest e ícones responderam 200; service worker ativado com cache v4; reload offline serviu login e, após o acesso de demonstração, o painel com o bundle em cache.
 
 ---
 
 ## 8. Histórico inicial
+
+### 2026-12-02 — v0.6.0 (autenticação e login do dono)
+
+- Criados `AuthContext`, `AuthProvider` e `useAuth()` com `getSession`, `onAuthStateChange`, login, logout e estado de carregamento.
+- Criada a tela `#/login` com e-mail/senha, mostrar/ocultar senha, loading, erros amigáveis e layout responsivo.
+- Protegidas as rotas `#/login` e `#/painel`: sem sessão redireciona ao login; após login staff vai ao painel e recarrega via RLS.
+- Adicionado login por convite à demonstração com um clique e persistência em `sessionStorage`; logout limpa a sessão.
+- Adicionado botão “Sair” no header do painel e tratamento de erro de logout.
+- Validado o modo demonstração: redirect, login, agenda com seed, persistência após reload, logout e login mobile em 320/390 px.
+- Validado login real com credenciais inválidas: erro amigável, sem sessão e sem acesso ao painel. A escrita com sessão staff real fica para staging.
+- PWA atualizado para cache v4 e validado offline (login demo + painel); `installabilityErrors: []`.
+- Atualizados `Logo` compacto no mobile, documentação e versão 0.6.0.
 
 ### 2026-12-02 — v0.5.0 (base do painel do dono)
 
@@ -455,15 +488,16 @@ cp .env.example .env.local
 
 ## 9. Próximos passos
 
-1. **Autenticação do painel:** tela de login, `AuthContext`, proteção da rota `#/painel` e teste de escrita real com sessão `owner`/`staff` em staging.
-2. **Painel:** agenda semanal, criação manual, CRUD de serviços, bloqueios, no-show, lista de clientes e relatórios.
-3. **Ambiente de staging:** confirmar o schema no projeto Supabase, cadastrar os serviços definitivos e testar um insert/update real antes de produção.
-4. **Bloqueios e buffer:** tabela `schedule_blocks`, buffer de 10 min e tabela de feriados.
-5. **Robustez:** rate limit/captcha na reserva pública, testes unitários adicionais da disponibilidade e alerta de nova versão do PWA.
-6. **Deploy:** Vercel/Netlify com as variáveis configuradas no painel do provedor.
-7. **Notificações:** e-mail transacional de confirmação e lembrete (pós-MVP).
-8. **PWA avançado:** screenshots para instalação mais rica e push notifications (pós-MVP).
-9. **Performance:** avaliar code-splitting do bundle em modo Supabase (build atual ~535 kB minificado, ~149 kB gzip) para reduzir o tempo de primeira carga.
+1. **Teste real de staff:** criar uma conta owner/staff em staging, validar login, leitura e atualização de status via RLS e o logout.
+2. **Autenticação complementar:** recuperação de senha, convite/criação de usuários staff e proteção contra abuso no login.
+3. **Painel:** agenda semanal, criação manual, CRUD de serviços, bloqueios, no-show, lista de clientes e relatórios.
+4. **Ambiente de staging:** confirmar o schema no projeto Supabase, cadastrar os serviços definitivos e testar um insert/update real antes de produção.
+5. **Bloqueios e buffer:** tabela `schedule_blocks`, buffer de 10 min e tabela de feriados.
+6. **Robustez:** rate limit/captcha na reserva pública, testes unitários adicionais da disponibilidade e alerta de nova versão do PWA.
+7. **Deploy:** Vercel/Netlify com as variáveis configuradas no painel do provedor.
+8. **Notificações:** e-mail transacional de confirmação e lembrete (pós-MVP).
+9. **PWA avançado:** screenshots para instalação mais rica e push notifications (pós-MVP).
+10. **Performance:** avaliar code-splitting do bundle em modo Supabase (build atual ~552 kB minificado, ~152 kB gzip) para reduzir o tempo de primeira carga.
 
 ---
 
@@ -478,7 +512,7 @@ npm run build
 npm run preview              # http://localhost:4173 (testa PWA e offline)
 ```
 
-A landing fica em `/`, o agendamento em `/#agendar` e o painel do dono em `/#/painel`.
+A landing fica em `/`, o agendamento em `/#agendar`, o login do dono em `/#/login` e o painel em `/#/painel`. Sem Supabase configurado, use “Entrar no modo demonstração” na tela de login.
 
 Para usar o Supabase real: execute `supabase/schema.sql` no SQL Editor do projeto, preencha `.env.local` e cadastre os serviços iniciais. As reservas de demonstração continuam disponíveis quando as variáveis estão vazias.
 

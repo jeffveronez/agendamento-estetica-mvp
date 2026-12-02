@@ -1,12 +1,38 @@
 import { useEffect, useRef, useState } from 'react'
+import { LoaderCircle } from 'lucide-react'
+import Logo from './components/Logo'
 import Home from './pages/Home'
 import OwnerDashboard from './pages/OwnerDashboard'
+import OwnerLogin from './pages/OwnerLogin'
+import { useAuth } from './hooks/useAuth'
 
 function getRoute() {
-  return window.location.hash.startsWith('#/painel') ? 'dashboard' : 'home'
+  const hash = window.location.hash
+
+  if (hash.startsWith('#/login')) return 'login'
+  if (hash.startsWith('#/painel')) return 'dashboard'
+  return 'home'
+}
+
+function AuthLoadingScreen() {
+  return (
+    <div className="grid min-h-screen place-items-center bg-cream px-6 text-center">
+      <div>
+        <div className="flex justify-center">
+          <Logo />
+        </div>
+        <LoaderCircle
+          className="mx-auto mt-8 size-5 animate-spin text-emerald-deep"
+          aria-hidden="true"
+        />
+        <p className="mt-3 text-sm text-muted">Verificando acesso...</p>
+      </div>
+    </div>
+  )
 }
 
 export default function App() {
+  const { isAuthenticated, isStaff, isLoading } = useAuth()
   const [route, setRoute] = useState(getRoute)
   const routeRef = useRef(route)
 
@@ -30,5 +56,21 @@ export default function App() {
     }
   }, [])
 
-  return route === 'dashboard' ? <OwnerDashboard /> : <Home />
+  useEffect(() => {
+    if (route === 'login' && !isLoading && isAuthenticated && isStaff) {
+      window.location.replace('#/painel')
+    }
+
+    if (route === 'dashboard' && !isLoading && (!isAuthenticated || !isStaff)) {
+      window.location.replace('#/login')
+    }
+  }, [route, isLoading, isAuthenticated, isStaff])
+
+  if (route === 'login' || route === 'dashboard') {
+    if (isLoading) return <AuthLoadingScreen />
+    if (!isAuthenticated || !isStaff) return <OwnerLogin />
+    return <OwnerDashboard />
+  }
+
+  return <Home />
 }

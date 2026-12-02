@@ -1,6 +1,6 @@
 import { Sparkles } from 'lucide-react'
 
-export default function Logo() {
+export default function Logo({ compact = false }) {
   return (
     <a
       href="#inicio"
@@ -14,7 +14,11 @@ export default function Logo() {
         <span className="block font-display text-2xl font-medium tracking-wide text-ink">
           Lumière
         </span>
-        <span className="mt-1 block text-[0.6rem] font-medium tracking-[0.32em] text-muted uppercase">
+        <span
+          className={`mt-1 text-[0.6rem] font-medium tracking-[0.32em] text-muted uppercase ${
+            compact ? 'hidden min-[360px]:block' : 'block'
+          }`}
+        >
           Estética avançada
         </span>
       </span>

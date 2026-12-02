@@ -110,7 +110,7 @@ export default function Footer() {
           </p>
           <div className="flex flex-wrap items-center gap-3">
             <a
-              href="#/painel"
+              href="#/login"
               className="inline-flex items-center gap-1.5 rounded-full border border-sand bg-cream px-3 py-1.5 text-xs font-medium text-ink transition-colors hover:border-emerald-mid/30 hover:bg-emerald-soft/40"
             >
               <ShieldCheck

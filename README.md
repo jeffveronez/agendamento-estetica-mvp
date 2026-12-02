@@ -1,6 +1,6 @@
 # Lumière Estética — MVP de agendamento online
 
-Mini app SaaS de agendamento para clínica de estética, com landing page responsiva, fluxo de reserva em 3 passos, painel do dono, camada de dados Supabase e suporte a instalação como PWA no celular e no desktop.
+Mini app SaaS de agendamento para clínica de estética, com landing page responsiva, fluxo de reserva em 3 passos, login do dono, painel protegido, camada de dados Supabase e suporte a instalação como PWA no celular e no desktop.
 
 ## Stack
 
@@ -69,9 +69,17 @@ A seção **`#agendar`** (todos os CTAs da landing apontam para ela) implementa 
 
 Em modo demonstração, uma reserva de exemplo às 10:00 permite testar o bloqueio de slots. A confirmação avisa que a reserva existe apenas na sessão. Com Supabase configurado, a reserva é gravada como `pending` e protegida por RLS.
 
-## Painel do dono
+## Login do dono
 
-Acesse **`#/painel`** pelo link “Painel do dono” no rodapé ou diretamente pela URL.
+Acesse **`#/login`** pelo link “Painel do dono” no rodapé. O painel em **`#/painel`** exige sessão autenticada com papel `owner`/`staff`.
+
+- **Login real:** e-mail e senha via Supabase Auth, com mostrar/ocultar senha, loading, mensagens para credenciais inválidas, e-mail não confirmado, excesso de tentativas e rede.
+- **Sessão:** hidratada com `getSession()` e acompanhada por `onAuthStateChange`; logout no header do painel limpa a sessão.
+- **Rotas protegidas:** `#/painel` sem sessão redireciona para `#/login`; após login, o painel carrega os agendamentos reais via RLS.
+- **Modo demonstração:** o formulário de e-mail/senha permanece visível, e o botão **“Entrar no modo demonstração”** cria uma sessão local em `sessionStorage` para testar o painel sem banco. Ela persiste no reload da aba e é apagada no logout.
+- **Segurança:** somente contas com `app_metadata.role` `owner` ou `staff` acessam; a senha é enviada direto ao Supabase Auth e não é armazenada pelo app.
+
+## Painel do dono
 
 - **Resumo:** total de agendamentos do dia, confirmados e receita estimada (pendentes + confirmados + concluídos; cancelados e no-show ficam fora).
 - **Agenda por data:** seletor de data e lista com horário, cliente, telefone, serviço, duração, preço, observações e status.
@@ -84,7 +92,7 @@ Acesse **`#/painel`** pelo link “Painel do dono” no rodapé ou diretamente p
 O app é instalável e funciona offline após a primeira visita:
 
 - `public/manifest.webmanifest` — nome, escopo, `display: standalone`, cores, ícones any/maskable e atalhos para Agendar e Painel.
-- `public/sw.js` — cache `lumiere-estetica-v3` com pré-cache do shell e dos assets com hash, network-first para navegação, cache-first para estáticos e fallback offline.
+- `public/sw.js` — cache `lumiere-estetica-v4` com pré-cache do shell e dos assets com hash, network-first para navegação, cache-first para estáticos e fallback offline.
 - `public/icons/` — ícones 192, 512, maskable e apple-touch-icon.
 - `src/lib/registerServiceWorker.js` — registra o service worker **somente em produção** (`npm run build`/`preview`); o dev com HMR não é afetado.
 
@@ -94,7 +102,7 @@ Como instalar:
 - **Desktop Chrome/Edge:** ícone de instalação na barra de endereços ou menu → “Instalar Lumière”.
 - **iPhone/iPad:** Safari → Compartilhar → “Adicionar à Tela de Início”.
 
-Requisitos: HTTPS em produção (ou `localhost`) e deploy na raiz do domínio. No modo offline, landing, agendamento e painel em demonstração funcionam; fontes externas e chamadas ao Supabase real continuam dependendo de rede.
+Requisitos: HTTPS em produção (ou `localhost`) e deploy na raiz do domínio. No modo offline, landing, agendamento, login demo e painel em demonstração funcionam; fontes externas e chamadas ao Supabase real continuam dependendo de rede.
 
 ## Variáveis de ambiente
 
@@ -121,7 +129,9 @@ src/
 │   ├── booking/        # fluxo de agendamento em 3 etapas
 │   ├── dashboard/      # cards, status e métricas do painel
 │   └── ...             # Header, Hero, Services, HowItWorks, About, CTA, Footer
-├── pages/              # Home e OwnerDashboard
+├── context/            # AuthProvider e AuthContext
+├── hooks/              # useAuth
+├── pages/              # Home, OwnerLogin e OwnerDashboard
 └── lib/                # appointments.js, booking.js, format.js e Supabase
 ```
 
