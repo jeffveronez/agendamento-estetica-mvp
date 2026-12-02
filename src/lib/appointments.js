@@ -14,8 +14,8 @@ import { supabase } from './supabase'
  */
 
 const CLINIC_TIME_ZONE = 'America/Sao_Paulo'
-const BOOKING_WINDOW_DAYS = 60
-const MIN_ADVANCE_HOURS = 4
+export const BOOKING_WINDOW_DAYS = 60
+export const MIN_ADVANCE_HOURS = 4
 const WEEKDAY_OPEN_MINUTES = 9 * 60
 const WEEKDAY_CLOSE_MINUTES = 19 * 60
 const SATURDAY_CLOSE_MINUTES = 14 * 60

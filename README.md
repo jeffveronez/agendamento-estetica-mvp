@@ -1,6 +1,6 @@
 # Lumière Estética — MVP de agendamento online
 
-Base de um mini app SaaS de agendamento para clínica de estética, com landing page responsiva em React + Vite + Tailwind CSS, camada de dados preparada para Supabase e suporte a instalação como PWA no celular e no desktop.
+Mini app SaaS de agendamento para clínica de estética, com landing page responsiva, fluxo de reserva em 3 passos, camada de dados Supabase e suporte a instalação como PWA no celular e no desktop.
 
 ## Stack
 
@@ -56,12 +56,23 @@ O schema é **single-clinic** nesta fase e inclui:
 
 Todas retornam `{ data, error }` e não lançam exceção. Sem Supabase configurado, a lib usa estado em memória (próximo dia útil, 10:00 confirmado e 11:30 cancelado); `resetMockAppointments()` restaura o seed.
 
+## Agendamento do cliente
+
+A seção **`#agendar`** (todos os CTAs da landing apontam para ela) implementa o fluxo completo:
+
+1. **Serviço:** busca os serviços ativos com `listActiveServices()` e exibe nome, duração em minutos e preço em BRL.
+2. **Data e horário:** permite escolher uma data entre hoje e 60 dias; consulta `getOccupiedSlots(date)` e gera inícios de 30 em 30 min. Slots que não cabem na duração, que conflitam com outro atendimento ou que não respeitam as 4h de antecedência ficam indisponíveis; domingos mostram a clínica fechada.
+3. **Dados:** nome, telefone/WhatsApp e observações opcionais, com validação e mensagens acessíveis.
+4. **Confirmação:** envia via `createAppointment()` com estado de carregamento; trata `SLOT_CONFLICT` oferecendo outro horário e recarregando a agenda; ao concluir, mostra resumo, status “Aguardando confirmação” e código da solicitação.
+
+Em modo demonstração, uma reserva de exemplo às 10:00 permite testar o bloqueio de slots. A confirmação avisa que a reserva existe apenas na sessão. Com Supabase configurado, a reserva é gravada como `pending` e protegida por RLS.
+
 ## PWA e instalação
 
 O app é instalável e funciona offline após a primeira visita:
 
 - `public/manifest.webmanifest` — nome, escopo, `display: standalone`, cores e ícones any/maskable.
-- `public/sw.js` — pré-cache do shell e dos assets com hash, network-first para navegação, cache-first para estáticos e fallback offline.
+- `public/sw.js` — cache `lumiere-estetica-v2` com pré-cache do shell e dos assets com hash, network-first para navegação, cache-first para estáticos e fallback offline.
 - `public/icons/` — ícones 192, 512, maskable e apple-touch-icon.
 - `src/lib/registerServiceWorker.js` — registra o service worker **somente em produção** (`npm run build`/`preview`); o dev com HMR não é afetado.
 
@@ -71,7 +82,7 @@ Como instalar:
 - **Desktop Chrome/Edge:** ícone de instalação na barra de endereços ou menu → “Instalar Lumière”.
 - **iPhone/iPad:** Safari → Compartilhar → “Adicionar à Tela de Início”.
 
-Requisitos: HTTPS em produção (ou `localhost`) e deploy na raiz do domínio. No modo offline, o conteúdo estático funciona; fontes externas e chamadas ao Supabase continuam dependendo de rede.
+Requisitos: HTTPS em produção (ou `localhost`) e deploy na raiz do domínio. No modo offline, landing e fluxo de agendamento em demonstração funcionam; fontes externas e chamadas ao Supabase real continuam dependendo de rede.
 
 ## Variáveis de ambiente
 
@@ -88,16 +99,27 @@ Preencha os valores em `.env.local` (ignorado pelo Git). Sem as variáveis, o ap
 
 ```text
 supabase/
-└── schema.sql    # tabelas, índices, trigger, view e RLS
+└── schema.sql          # tabelas, índices, trigger, view e RLS
 public/
 ├── manifest.webmanifest
 ├── sw.js
-└── icons/        # ícones PWA e apple-touch-icon
+└── icons/              # ícones PWA e apple-touch-icon
 src/
-├── components/   # Header, Hero, Services, HowItWorks, About, CTA, Footer
-├── pages/        # Home
-└── lib/          # appointments.js, registerServiceWorker.js e cliente Supabase
+├── components/
+│   ├── booking/        # fluxo de agendamento em 3 etapas
+│   └── ...             # Header, Hero, Services, HowItWorks, About, CTA, Footer
+├── pages/              # Home
+└── lib/                # appointments.js, booking.js, format.js e Supabase
 ```
+
+## Deploy
+
+```bash
+npm run build
+# publique o conteúdo de dist/ em Vercel, Netlify ou hosting estático
+```
+
+Configure `VITE_SUPABASE_URL` e `VITE_SUPABASE_ANON_KEY` no provedor. O deploy deve ser servido por **HTTPS na raiz do domínio** para o PWA funcionar (paths absolutos e service worker). Nunca inclua `.env.local` no repositório e nunca exponha a `service_role` no frontend.
 
 ## Documentação
 

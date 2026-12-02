@@ -1,4 +1,5 @@
 import About from '../components/About'
+import BookingSection from '../components/booking/BookingSection'
 import CallToAction from '../components/CallToAction'
 import Footer from '../components/Footer'
 import Header from '../components/Header'
@@ -16,6 +17,7 @@ export default function Home() {
         <HowItWorks />
         <About />
         <CallToAction />
+        <BookingSection />
       </main>
       <Footer />
     </>

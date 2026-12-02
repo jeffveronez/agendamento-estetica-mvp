@@ -121,8 +121,8 @@ export default function Services() {
 
         <p className="mt-8 flex items-start gap-2 text-xs leading-relaxed text-muted">
           <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-          Duração e valores ilustrativos nesta versão de demonstração. A agenda
-          real será ativada com a integração ao Supabase.
+          Duração e valores ilustrativos. Os horários disponíveis aparecem no
+          formulário de agendamento abaixo.
         </p>
       </div>
     </section>

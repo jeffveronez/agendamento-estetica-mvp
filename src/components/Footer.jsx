@@ -124,7 +124,9 @@ export default function Footer() {
                 : 'Ambiente de demonstração'}
             </span>
             <span className="text-muted/80">
-              Dados ilustrativos · nenhuma reserva é realizada nesta versão.
+              {isSupabaseConfigured
+                ? 'Agendamentos gravados no Supabase.'
+                : 'Modo demonstração · reservas simuladas nesta sessão.'}
             </span>
           </div>
         </div>

@@ -1,13 +1,26 @@
-import {
-  ArrowRight,
-  CalendarDays,
-  MessageCircle,
-  Sparkles,
-} from 'lucide-react'
+import { ArrowRight, CalendarDays, Sparkles } from 'lucide-react'
+
+const steps = [
+  {
+    number: '01',
+    title: 'Escolha o serviço',
+    description: 'Veja duração e valor antes de reservar.',
+  },
+  {
+    number: '02',
+    title: 'Encontre o horário',
+    description: 'A agenda mostra apenas o que está livre.',
+  },
+  {
+    number: '03',
+    title: 'Confirme seus dados',
+    description: 'A clínica retorna com a confirmação.',
+  },
+]
 
 export default function CallToAction() {
   return (
-    <section id="agendar" className="py-20 sm:py-24">
+    <section id="convite" className="py-20 sm:py-24">
       <div className="container-page">
         <div className="relative overflow-hidden rounded-[2.5rem] bg-emerald-deep px-6 py-12 text-ivory sm:px-10 lg:px-16 lg:py-16">
           <div
@@ -27,7 +40,7 @@ export default function CallToAction() {
             <div>
               <span className="inline-flex items-center gap-2 text-[0.65rem] font-medium tracking-[0.22em] text-gold uppercase">
                 <Sparkles className="size-3.5" aria-hidden="true" />
-                Agendamento online em breve
+                Agendamento online
               </span>
               <h2 className="mt-4 font-display text-4xl leading-[1.05] font-medium tracking-tight text-balance sm:text-5xl">
                 Reserve um momento só seu.
@@ -39,10 +52,10 @@ export default function CallToAction() {
               </p>
               <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:items-center">
                 <a
-                  href="#contato"
+                  href="#agendar"
                   className="inline-flex items-center justify-center gap-2 rounded-full bg-gold-soft px-6 py-3.5 text-sm font-medium text-emerald-deep transition-colors hover:bg-ivory"
                 >
-                  Solicitar agendamento
+                  Agendar agora
                   <ArrowRight className="size-4" aria-hidden="true" />
                 </a>
                 <a
@@ -56,12 +69,25 @@ export default function CallToAction() {
 
             <div className="rounded-2xl border border-white/10 bg-white/5 p-6 backdrop-blur-sm">
               <p className="text-[0.65rem] font-medium tracking-[0.2em] text-gold uppercase">
-                Nesta demonstração
+                Agende em 3 passos
               </p>
-              <p className="mt-3 text-sm leading-relaxed text-emerald-soft/80">
-                A reserva online será ativada na próxima etapa, com escolha de
-                serviço, data e horários disponíveis em tempo real.
-              </p>
+              <ol className="mt-5 space-y-4">
+                {steps.map((step) => (
+                  <li key={step.number} className="flex items-start gap-3">
+                    <span className="flex size-7 shrink-0 items-center justify-center rounded-full border border-white/15 text-[0.6rem] font-medium text-gold-soft">
+                      {step.number}
+                    </span>
+                    <div>
+                      <p className="text-sm font-medium text-ivory">
+                        {step.title}
+                      </p>
+                      <p className="mt-0.5 text-xs leading-relaxed text-emerald-soft/70">
+                        {step.description}
+                      </p>
+                    </div>
+                  </li>
+                ))}
+              </ol>
               <div className="mt-6 flex items-center gap-3 border-t border-white/10 pt-5">
                 <span className="flex size-9 items-center justify-center rounded-full bg-white/10">
                   <CalendarDays
@@ -74,10 +100,6 @@ export default function CallToAction() {
                   <br />
                   com hora marcada.
                 </p>
-                <MessageCircle
-                  className="ml-auto size-4 text-emerald-soft/50"
-                  aria-hidden="true"
-                />
               </div>
             </div>
           </div>
