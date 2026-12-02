@@ -187,6 +187,40 @@ function generateUuid() {
   })
 }
 
+const OWNER_STATUS_OPTIONS = ['confirmed', 'completed', 'cancelled']
+
+function mapOwnerError(error, fallbackMessage) {
+  if (error?.code === '42501') {
+    return {
+      code: 'PERMISSION_DENIED',
+      message:
+        'Acesso restrito ao painel. Entre com uma conta owner/staff para continuar.',
+    }
+  }
+
+  if (error?.code === 'PGRST116' || error?.code === '22P02') {
+    return {
+      code: 'NOT_FOUND',
+      message: 'Agendamento não encontrado. Atualize a agenda e tente novamente.',
+    }
+  }
+
+  return mapDatabaseError(error, fallbackMessage)
+}
+
+function normalizeAppointmentRow(row) {
+  const relation = row.services
+  const service = Array.isArray(relation) ? relation[0] : relation
+  const appointment = { ...row }
+
+  delete appointment.services
+
+  return {
+    ...appointment,
+    service: service ?? null,
+  }
+}
+
 function mapDatabaseError(error, fallbackMessage) {
   switch (error?.code) {
     case '23P01':
@@ -341,6 +375,112 @@ export async function listActiveServices() {
   }
 
   return { data: data ?? [], error: null }
+}
+
+/**
+ * Lista os agendamentos de uma data com os dados do serviço, para o painel.
+ * Requer staff autenticado no modo Supabase (RLS); no modo demonstração lê o
+ * estado em memória, incluindo reservas criadas nesta sessão.
+ *
+ * Retorna { data: AppointmentWithService[], error }.
+ */
+export async function listAppointmentsByDate(appointmentDate) {
+  if (!isValidDate(appointmentDate)) {
+    return listErrorResult(
+      'INVALID_DATE',
+      'Informe uma data válida no formato AAAA-MM-DD.',
+    )
+  }
+
+  if (!supabase) {
+    const rows = mockAppointments
+      .filter((appointment) => appointment.appointment_date === appointmentDate)
+      .map((appointment) => {
+        const service = MOCK_SERVICES.find(
+          (mockService) => mockService.id === appointment.service_id,
+        )
+
+        return {
+          ...appointment,
+          service: service ? { ...service } : null,
+        }
+      })
+      .sort((a, b) => a.start_time.localeCompare(b.start_time))
+
+    return { data: rows, error: null }
+  }
+
+  const { data, error } = await supabase
+    .from('appointments')
+    .select(
+      'id, appointment_date, start_time, end_time, customer_name, customer_phone, notes, status, service_id, services(id, name, duration_minutes, price)',
+    )
+    .eq('appointment_date', appointmentDate)
+    .order('start_time', { ascending: true })
+
+  if (error) {
+    const mapped = mapOwnerError(
+      error,
+      'Não foi possível carregar a agenda do dia.',
+    )
+    return listErrorResult(mapped.code, mapped.message)
+  }
+
+  return {
+    data: (data ?? []).map(normalizeAppointmentRow),
+    error: null,
+  }
+}
+
+/**
+ * Altera o status de um agendamento a partir do painel do dono.
+ * Transições expostas na UI: pending/confirmed → confirmed/completed/cancelled.
+ *
+ * Retorna { data: { id, status } | null, error }.
+ */
+export async function updateAppointmentStatus(appointmentId, nextStatus) {
+  if (!appointmentId || typeof appointmentId !== 'string') {
+    return errorResult('VALIDATION_ERROR', 'Agendamento inválido.')
+  }
+
+  if (!OWNER_STATUS_OPTIONS.includes(nextStatus)) {
+    return errorResult('VALIDATION_ERROR', 'Status de agendamento inválido.')
+  }
+
+  if (!supabase) {
+    const appointment = mockAppointments.find(
+      (item) => item.id === appointmentId,
+    )
+
+    if (!appointment) {
+      return errorResult(
+        'NOT_FOUND',
+        'Agendamento não encontrado. Atualize a agenda e tente novamente.',
+      )
+    }
+
+    appointment.status = nextStatus
+    return { data: { id: appointment.id, status: nextStatus }, error: null }
+  }
+
+  const { data, error } = await supabase
+    .from('appointments')
+    .update({ status: nextStatus })
+    .eq('id', appointmentId)
+    .select('id, status')
+    .single()
+
+  if (error) {
+    return {
+      data: null,
+      error: mapOwnerError(
+        error,
+        'Não foi possível atualizar o status do agendamento.',
+      ),
+    }
+  }
+
+  return { data, error: null }
 }
 
 /**

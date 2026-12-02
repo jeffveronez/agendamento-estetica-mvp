@@ -1,4 +1,4 @@
-import { AtSign, Clock, Mail, MapPin, Phone } from 'lucide-react'
+import { AtSign, Clock, Mail, MapPin, Phone, ShieldCheck } from 'lucide-react'
 import Logo from './Logo'
 import { isSupabaseConfigured } from '../lib/supabase'
 
@@ -109,6 +109,16 @@ export default function Footer() {
             © {currentYear} Lumière Estética. Todos os direitos reservados.
           </p>
           <div className="flex flex-wrap items-center gap-3">
+            <a
+              href="#/painel"
+              className="inline-flex items-center gap-1.5 rounded-full border border-sand bg-cream px-3 py-1.5 text-xs font-medium text-ink transition-colors hover:border-emerald-mid/30 hover:bg-emerald-soft/40"
+            >
+              <ShieldCheck
+                className="size-3.5 text-emerald-deep"
+                aria-hidden="true"
+              />
+              Painel do dono
+            </a>
             <span
               className="inline-flex items-center gap-2 rounded-full border border-sand bg-cream px-3 py-1.5"
               title="Estado da integração com o Supabase"

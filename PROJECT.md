@@ -2,9 +2,9 @@
 
 > Documentação viva do projeto. Atualize este arquivo a cada mudança relevante de escopo, regra de negócio ou arquitetura.
 
-**Última atualização:** 01/12/2026
-**Versão:** 0.4.0 — fluxo de agendamento do cliente
-**Status:** landing validada e instalável como PWA; fluxo de reserva em 3 passos implementado. Autenticação e painel do dono ainda pendentes.
+**Última atualização:** 02/12/2026
+**Versão:** 0.5.0 — base do painel do dono
+**Status:** landing, fluxo de reserva e PWA validados; painel do dono com agenda do dia e gestão de status implementado. Login/Auth e automações do painel ainda pendentes.
 
 ---
 
@@ -36,8 +36,9 @@ Criar um mini app SaaS de agendamento online para uma clínica de estética, no 
 - PWA instalável no celular e no desktop, com cache do app shell e funcionamento offline básico.
 - Catálogo de serviços com duração e preço.
 - Fluxo de agendamento do cliente implementado na seção `#agendar` (serviço → data → horário → dados → confirmação).
-- Autenticação de cliente e painel do dono com Supabase.
+- Painel do dono com agenda por data, resumo do dia e alteração de status (base implementada em modo demonstração e via RLS).
 - Regras de disponibilidade e bloqueio de horários concorrentes.
+- Autenticação de cliente/dono e login do painel ainda pendentes.
 
 **Fora do MVP:**
 - Pagamento online e cobrança de sinal.
@@ -57,7 +58,7 @@ Criar um mini app SaaS de agendamento online para uma clínica de estética, no 
 | PWA | Web App Manifest + service worker próprio | Sem plugin adicional; `public/manifest.webmanifest` e `public/sw.js` |
 | Estilização | Tailwind CSS 4 | Plugin `@tailwindcss/vite`, tokens em `src/index.css` |
 | Ícones | lucide-react | Traços finos, combinando com a identidade |
-| Backend/Auth | Supabase (PostgreSQL, Auth, RLS) | Schema/RLS e fluxo de reserva conectados; Auth e painel do dono pendentes |
+| Backend/Auth | Supabase (PostgreSQL, Auth, RLS) | Schema/RLS, reserva e painel conectados; tela de login/Auth pendente |
 | Lint | Oxlint | `npm run lint` |
 | Runtime | Node.js 24 · npm | — |
 | Tipografia | Cormorant Garamond + Inter | Carregadas via Google Fonts, com fallback local |
@@ -103,6 +104,11 @@ O projeto usa **JavaScript (JSX)** nesta fase. A camada de acesso ao Supabase fi
     │   │   ├── BookingSummary.jsx
     │   │   ├── BookingConfirmation.jsx
     │   │   └── StepIndicator.jsx
+    │   ├── dashboard/
+    │   │   ├── AppointmentCard.jsx     # linha da agenda + ações de status
+    │   │   ├── MetricCard.jsx
+    │   │   ├── StatusBadge.jsx
+    │   │   └── statusMeta.js
     │   ├── Logo.jsx
     │   ├── Header.jsx         # navegação fixa + menu mobile
     │   ├── Hero.jsx           # apresentação + prévia de agendamento
@@ -112,7 +118,8 @@ O projeto usa **JavaScript (JSX)** nesta fase. A camada de acesso ao Supabase fi
     │   ├── CallToAction.jsx
     │   └── Footer.jsx         # contato, horários e status da integração
     ├── pages/
-    │   └── Home.jsx
+    │   ├── Home.jsx
+    │   └── OwnerDashboard.jsx  # rota #/painel
     └── lib/
         ├── appointments.js    # serviços, horários ocupados e reserva
         ├── booking.js         # geração de slots e regras de agenda
@@ -126,14 +133,13 @@ O projeto usa **JavaScript (JSX)** nesta fase. A camada de acesso ao Supabase fi
 ```text
 src/
 ├── pages/
-│   ├── Login.jsx              # magic link / autenticação
-│   └── OwnerDashboard.jsx     # agenda e gestão da clínica
+│   └── Login.jsx              # magic link / autenticação
 ├── components/
-│   └── dashboard/             # AgendaView, ServiceForm, BlockForm, Metrics
+│   └── dashboard/             # ServiceForm, BlockForm, agenda semanal
 ├── context/
 │   └── AuthContext.jsx
 └── hooks/
-    └── useOwnerAgenda.js
+    └── useAuth.js
 
 supabase/
 ├── schema.sql                 # versão atual
@@ -284,13 +290,26 @@ O fluxo está implementado na seção `#agendar` da landing, em `src/components/
 
 ### 4.5 Painel do dono
 
-- Login via Supabase Auth e perfil `owner`/`staff` será implementado na próxima etapa; as políticas RLS já reconhecem esse papel.
-- Agenda diária e semanal com cliente, serviço, horário e status.
-- Criação manual de agendamento, confirmação, conclusão e marcação de no-show.
-- CRUD de serviços (duração e preço) já tem políticas de staff no banco; a UI será criada depois.
-- Bloqueios de horário, lista de clientes e histórico recente ainda pendentes.
-- Indicadores iniciais (atendimentos da semana, ocupação, no-show e receita prevista) ainda pendentes.
-- O schema é single-clinic; o acesso de staff é global nesta fase, não por `clinic_id`.
+O painel base está disponível em **`#/painel`** (link “Painel do dono” no rodapé da landing). A página `src/pages/OwnerDashboard.jsx` mantém o mesmo visual da clínica e é um app shell separado da landing.
+
+**Implementado:**
+
+- **Seleção de data:** input nativo com atalhos “Hoje” e “Dia de exemplo” (este último apenas no modo demonstração). A data padrão é hoje no modo real e o próximo dia útil no modo demonstração.
+- **Resumo do dia:** três indicadores — total de agendamentos (todos os status), confirmados e receita estimada.
+  - Receita estimada soma os serviços com status `pending`, `confirmed` ou `completed`; `cancelled` e `no_show` ficam fora.
+- **Lista do dia:** horário de início/fim, cliente, telefone, serviço, duração, preço, observações e badge de status.
+- **Gestão de status:** ações contextuais:
+  - `pending` → **Confirmar** (`confirmed`) ou **Cancelar** (`cancelled`);
+  - `confirmed` → **Concluir** (`completed`) ou **Cancelar**;
+  - `completed`, `cancelled` e `no_show` são somente leitura nesta base.
+- **Feedback:** botão com spinner e bloqueio durante a atualização; mensagem de sucesso no card e erro amigável; indicadores são recalculados na hora.
+- **Dados:** `listAppointmentsByDate(date)` e `updateAppointmentStatus(id, status)` em `src/lib/appointments.js` reutilizam o Supabase quando configurado e o estado em memória no modo demonstração.
+- **Demonstração:** o seed do próximo dia útil aparece com 10:00 confirmado e 11:30 cancelado. Reservas feitas no fluxo do cliente nesta mesma sessão entram na agenda; alterações de status são simuladas.
+- **Acesso real:** a leitura/escrita em `appointments` passa pela RLS de staff. Sem sessão autenticada, o painel mostra “Acesso restrito ao painel” e não renderiza dados. A tela de login e o `AuthContext` serão implementados na próxima etapa.
+- **Responsividade:** cards de métricas em coluna no mobile e três colunas a partir de `sm`; agenda em cards empilhados, sem overflow em 320, 390 e 1440 px.
+- **Navegação:** rota por hash (`#/painel`) com link de volta ao site; funciona offline no modo demonstração e não exige rewrite no hosting.
+
+**Ainda pendente:** login real, agenda semanal, criação manual de agendamento, CRUD de serviços, bloqueios, lista de clientes, no-show e relatórios. O schema é single-clinic; o acesso de staff é global nesta fase, não por `clinic_id`.
 
 ### 4.6 Segurança e privacidade
 
@@ -303,6 +322,7 @@ O fluxo está implementado na seção `#agendar` da landing, em `src/components/
 - Dados pessoais mínimos (LGPD): coletar apenas o necessário, permitir exclusão e não registrar telefone/e-mail em logs.
 - Na ausência de credenciais, `src/lib/appointments.js` usa somente estado em memória e não tenta conexão.
 - Segredos ficam fora do repositório em `.env.local` (ignorado pelo Git).
+- O painel do dono lê e atualiza `appointments` somente via RLS de staff; a chave anon sozinha não permite listar clientes nem alterar status. O teste sem sessão retornou “Acesso restrito” sem dados.
 - **Pendência:** limitar abuso da reserva pública (rate limit/captcha) antes de produção.
 
 ---
@@ -337,11 +357,12 @@ cp .env.example .env.local
 - **Tipografia:** títulos em Cormorant Garamond (serifada, elegante) e corpo em Inter.
 - **Componentes:** navegação fixa com menu mobile, hero com prévia de agendamento, catálogo de serviços, passo a passo, apresentação da clínica, CTA e rodapé.
 - **Agendamento:** seção com stepper (Serviço → Data e horário → Seus dados), cards de serviço, date picker, grade de slots, formulário, resumo lateral e confirmação. Estados de loading, vazio, erro e sucesso são visuais e acessíveis.
-- **Responsividade:** layout de 1 coluna no mobile, 2–4 colunas a partir de `sm`/`lg`/`xl`. Hero e fluxo de agendamento sem overflow horizontal em 320, 390 e 1440 px (ajustes com `min-w-0`). No mobile, o resumo do agendamento precede o formulário.
+- **Painel do dono:** rota `#/painel` com header próprio, resumo em cards, filtro por data, lista de agendamentos e ações de status com loading/sucesso/erro. Link discreto “Painel do dono” no rodapé da landing.
+- **Responsividade:** layout de 1 coluna no mobile, 2–4 colunas a partir de `sm`/`lg`/`xl`. Landing, agendamento e painel sem overflow horizontal em 320, 390 e 1440 px (ajustes com `min-w-0`). No mobile, o resumo do agendamento precede o formulário e o header do painel usa ação compacta.
 - **PWA:** manifesto, ícones any/maskable, meta tags mobile/desktop e service worker de produção; a landing pode ser instalada e aberta offline após a primeira visita.
 - **Acessibilidade:** HTML semântico, `aria-label` em ícones e controles, foco visível, contraste adequado e menu com `aria-expanded`.
 - **Estado atual:** a landing mantém a identidade validada e o fluxo `#agendar` está funcional. Os cards estáticos de serviço continuam ilustrativos; o fluxo busca os serviços ativos da camada de dados (Supabase ou mock).
-- **Componentes reutilizáveis nesta fase:** `Logo`, `Header`, `Hero`, `Services`, `HowItWorks`, `About`, `CallToAction`, `BookingSection`, `Footer` e os componentes internos de `components/booking/`. Tokens de cor e tipografia centralizados em `src/index.css`.
+- **Componentes reutilizáveis nesta fase:** `Logo`, `Header`, `Hero`, `Services`, `HowItWorks`, `About`, `CallToAction`, `BookingSection`, `Footer`, `OwnerDashboard` e os componentes internos de `components/booking/` e `components/dashboard/`. Tokens de cor e tipografia centralizados em `src/index.css`.
 
 ---
 
@@ -357,15 +378,27 @@ cp .env.example .env.local
   - requisições cross-origin e rotas `/rest/`, `/auth/` e `/storage/` não são interceptadas nem cacheadas;
   - no `activate`, versões antigas do cache são removidas.
 - **Registro:** `src/lib/registerServiceWorker.js`, chamado em `main.jsx`, registra apenas em produção (`import.meta.env.PROD`). O modo dev com HMR não recebe service worker; falhas de registro são silenciosas.
-- **Versão do cache:** `lumiere-estetica-v2`. Incremente ao mudar a estratégia de cache, os ícones ou o shell.
+- **Versão do cache:** `lumiere-estetica-v3`. Incremente ao mudar a estratégia de cache, os ícones ou o shell.
 - **Instalação:** no Android/Chrome, menu → “Instalar app”; no desktop Chrome/Edge, ícone de instalação na barra de endereços; no iPhone/iPad, Safari → Compartilhar → “Adicionar à Tela de Início”. Requer HTTPS (ou `localhost`).
-- **Offline:** depois da primeira visita, landing, fluxo de agendamento e assets ficam disponíveis. Em modo demonstração é possível navegar pelo fluxo offline; fontes do Google e APIs do Supabase continuam dependendo de rede.
+- **Offline:** depois da primeira visita, landing, fluxo de agendamento, painel e assets ficam disponíveis. Em modo demonstração é possível navegar e usar o painel offline; fontes do Google e APIs do Supabase continuam dependendo de rede.
+- **Atalhos:** o manifesto oferece “Agendar horário” (`/#agendar`) e “Painel do dono” (`/#/painel`).
 - **Limites desta etapa:** sem push notifications, background sync ou aviso de nova versão; deployments devem ser na raiz do domínio (paths absolutos).
-- **Validação:** Chrome reportou `installabilityErrors: []`; manifest e ícones responderam 200; service worker ativado; reload offline serviu a landing com o bundle em cache.
+- **Validação:** Chrome reportou `installabilityErrors: []`; manifest e ícones responderam 200; service worker ativado com cache v3; reload offline serviu landing, agendamento e painel com o bundle em cache.
 
 ---
 
 ## 8. Histórico inicial
+
+### 2026-12-02 — v0.5.0 (base do painel do dono)
+
+- Criada a rota `#/painel` com `OwnerDashboard`, header próprio e link no rodapé da landing.
+- Implementados resumo por data (total, confirmados e receita estimada), lista com dados de cliente/serviço e gestão de status (`confirmado`, `concluído`, `cancelado`).
+- Adicionados `listAppointmentsByDate` e `updateAppointmentStatus` à camada de dados, com fallback em memória e RLS de staff no Supabase.
+- Adicionados loading por linha, feedback de sucesso/erro, bloqueio durante atualização e recálculo imediato dos indicadores.
+- Criada mensagem específica de acesso restrito para o painel real sem sessão; teste anônimo não expôs nenhum agendamento.
+- Validado o modo demonstração: seed com 2 agendamentos, inclusão de 2 pendentes, confirmação, conclusão e cancelamento com métricas e receita recalculadas.
+- Validado mobile em 390 e 320 px sem overflow, navegação de ida/volta e PWA cache v3 com painel offline.
+- Atualizados atalhos do PWA (`Agendar` e `Painel do dono`) e documentação; versão 0.5.0.
 
 ### 2026-12-01 — v0.4.0 (fluxo de agendamento do cliente)
 
@@ -422,15 +455,15 @@ cp .env.example .env.local
 
 ## 9. Próximos passos
 
-1. **Ambiente de staging:** confirmar o schema no projeto Supabase, cadastrar os serviços definitivos e testar um insert real em ambiente de teste antes de produção.
-2. **Autenticação:** magic link para clientes e login do dono; tela de login e `AuthContext`.
-3. **Painel do dono:** agenda diária/semanal, CRUD de serviços, confirmação e no-show.
+1. **Autenticação do painel:** tela de login, `AuthContext`, proteção da rota `#/painel` e teste de escrita real com sessão `owner`/`staff` em staging.
+2. **Painel:** agenda semanal, criação manual, CRUD de serviços, bloqueios, no-show, lista de clientes e relatórios.
+3. **Ambiente de staging:** confirmar o schema no projeto Supabase, cadastrar os serviços definitivos e testar um insert/update real antes de produção.
 4. **Bloqueios e buffer:** tabela `schedule_blocks`, buffer de 10 min e tabela de feriados.
 5. **Robustez:** rate limit/captcha na reserva pública, testes unitários adicionais da disponibilidade e alerta de nova versão do PWA.
 6. **Deploy:** Vercel/Netlify com as variáveis configuradas no painel do provedor.
 7. **Notificações:** e-mail transacional de confirmação e lembrete (pós-MVP).
 8. **PWA avançado:** screenshots para instalação mais rica e push notifications (pós-MVP).
-9. **Performance:** avaliar code-splitting do bundle em modo Supabase (build atual ~517 kB minificado, ~145 kB gzip) para reduzir o tempo de primeira carga.
+9. **Performance:** avaliar code-splitting do bundle em modo Supabase (build atual ~535 kB minificado, ~149 kB gzip) para reduzir o tempo de primeira carga.
 
 ---
 
@@ -444,6 +477,8 @@ npm run lint
 npm run build
 npm run preview              # http://localhost:4173 (testa PWA e offline)
 ```
+
+A landing fica em `/`, o agendamento em `/#agendar` e o painel do dono em `/#/painel`.
 
 Para usar o Supabase real: execute `supabase/schema.sql` no SQL Editor do projeto, preencha `.env.local` e cadastre os serviços iniciais. As reservas de demonstração continuam disponíveis quando as variáveis estão vazias.
 

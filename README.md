@@ -1,6 +1,6 @@
 # Lumière Estética — MVP de agendamento online
 
-Mini app SaaS de agendamento para clínica de estética, com landing page responsiva, fluxo de reserva em 3 passos, camada de dados Supabase e suporte a instalação como PWA no celular e no desktop.
+Mini app SaaS de agendamento para clínica de estética, com landing page responsiva, fluxo de reserva em 3 passos, painel do dono, camada de dados Supabase e suporte a instalação como PWA no celular e no desktop.
 
 ## Stack
 
@@ -53,6 +53,8 @@ O schema é **single-clinic** nesta fase e inclui:
 - `listActiveServices()`
 - `getOccupiedSlots(appointmentDate)`
 - `createAppointment({ serviceId, appointmentDate, startTime, customerName, customerPhone, notes })`
+- `listAppointmentsByDate(appointmentDate)` — agenda do painel
+- `updateAppointmentStatus(appointmentId, status)` — `confirmed`, `completed` ou `cancelled`
 
 Todas retornam `{ data, error }` e não lançam exceção. Sem Supabase configurado, a lib usa estado em memória (próximo dia útil, 10:00 confirmado e 11:30 cancelado); `resetMockAppointments()` restaura o seed.
 
@@ -67,12 +69,22 @@ A seção **`#agendar`** (todos os CTAs da landing apontam para ela) implementa 
 
 Em modo demonstração, uma reserva de exemplo às 10:00 permite testar o bloqueio de slots. A confirmação avisa que a reserva existe apenas na sessão. Com Supabase configurado, a reserva é gravada como `pending` e protegida por RLS.
 
+## Painel do dono
+
+Acesse **`#/painel`** pelo link “Painel do dono” no rodapé ou diretamente pela URL.
+
+- **Resumo:** total de agendamentos do dia, confirmados e receita estimada (pendentes + confirmados + concluídos; cancelados e no-show ficam fora).
+- **Agenda por data:** seletor de data e lista com horário, cliente, telefone, serviço, duração, preço, observações e status.
+- **Status:** confirmar, concluir ou cancelar conforme o estado atual, com spinner, bloqueio de duplo clique, mensagem de sucesso e erro amigável.
+- **Modo demonstração:** data inicial no próximo dia útil, com os agendamentos de exemplo; novas reservas da sessão aparecem na agenda.
+- **Supabase real:** leitura/escrita protegidas por RLS de staff. Sem sessão autenticada, o painel mostra “Acesso restrito” e não carrega dados. A tela de login ainda é pendente.
+
 ## PWA e instalação
 
 O app é instalável e funciona offline após a primeira visita:
 
-- `public/manifest.webmanifest` — nome, escopo, `display: standalone`, cores e ícones any/maskable.
-- `public/sw.js` — cache `lumiere-estetica-v2` com pré-cache do shell e dos assets com hash, network-first para navegação, cache-first para estáticos e fallback offline.
+- `public/manifest.webmanifest` — nome, escopo, `display: standalone`, cores, ícones any/maskable e atalhos para Agendar e Painel.
+- `public/sw.js` — cache `lumiere-estetica-v3` com pré-cache do shell e dos assets com hash, network-first para navegação, cache-first para estáticos e fallback offline.
 - `public/icons/` — ícones 192, 512, maskable e apple-touch-icon.
 - `src/lib/registerServiceWorker.js` — registra o service worker **somente em produção** (`npm run build`/`preview`); o dev com HMR não é afetado.
 
@@ -82,7 +94,7 @@ Como instalar:
 - **Desktop Chrome/Edge:** ícone de instalação na barra de endereços ou menu → “Instalar Lumière”.
 - **iPhone/iPad:** Safari → Compartilhar → “Adicionar à Tela de Início”.
 
-Requisitos: HTTPS em produção (ou `localhost`) e deploy na raiz do domínio. No modo offline, landing e fluxo de agendamento em demonstração funcionam; fontes externas e chamadas ao Supabase real continuam dependendo de rede.
+Requisitos: HTTPS em produção (ou `localhost`) e deploy na raiz do domínio. No modo offline, landing, agendamento e painel em demonstração funcionam; fontes externas e chamadas ao Supabase real continuam dependendo de rede.
 
 ## Variáveis de ambiente
 
@@ -107,8 +119,9 @@ public/
 src/
 ├── components/
 │   ├── booking/        # fluxo de agendamento em 3 etapas
+│   ├── dashboard/      # cards, status e métricas do painel
 │   └── ...             # Header, Hero, Services, HowItWorks, About, CTA, Footer
-├── pages/              # Home
+├── pages/              # Home e OwnerDashboard
 └── lib/                # appointments.js, booking.js, format.js e Supabase
 ```
 

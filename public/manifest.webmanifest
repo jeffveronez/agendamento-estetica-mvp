@@ -45,6 +45,19 @@
           "type": "image/png"
         }
       ]
+    },
+    {
+      "name": "Painel do dono",
+      "short_name": "Painel",
+      "description": "Abrir a agenda da clínica",
+      "url": "/#/painel",
+      "icons": [
+        {
+          "src": "/icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
     }
   ]
 }
