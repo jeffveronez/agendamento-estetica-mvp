@@ -32,7 +32,7 @@ npm run preview              # http://localhost:4173 (service worker ativo)
 1. Crie um projeto no Supabase.
 2. Abra **SQL Editor → New query**.
 3. Cole todo o conteúdo de `supabase/schema.sql` e clique em **Run**.
-4. Confira em **Table Editor** as tabelas `services` e `appointments` e, em **Database → Views**, a view `busy_slots`.
+4. Confira em **Table Editor** as tabelas `services`, `appointments` e `schedule_blocks` e, em **Database → Views**, a view `busy_slots`.
 5. Cadastre os serviços iniciais (o arquivo não inclui seed).
 6. Para o dono, defina `app_metadata` do usuário como `{"role":"owner"}` (Dashboard/Auth ou Admin API com service role no servidor). `user_metadata` não concede acesso de staff.
 
@@ -40,11 +40,12 @@ O script é **idempotente**: pode ser reaplicado sem apagar dados; as políticas
 
 O schema é **single-clinic** nesta fase e inclui:
 
-- `services` e `appointments` com constraints de duração, preço e status;
+- `services`, `appointments` e `schedule_blocks` com constraints de duração, preço, status e intervalos;
 - trigger que deriva `end_time` da duração do serviço;
-- constraint de exclusão que impede overbooking;
-- view `busy_slots` com apenas data/horários ocupados, sem PII;
-- RLS: leitura pública de serviços ativos, reserva anônima apenas como `pending` e gestão restrita ao staff.
+- constraints de exclusão que impedem overbooking e bloqueios sobrepostos;
+- triggers recíprocos (com advisory lock por data) que impedem reserva sobre bloqueio e bloqueio sobre atendimento ativo;
+- view `busy_slots` unindo agendamentos ativos e bloqueios, sem PII nem motivo;
+- RLS: leitura pública de serviços ativos, reserva anônima apenas como `pending`, bloqueios exclusivos do staff e gestão de agendamentos restrita ao staff.
 
 ## Camada de dados
 
@@ -55,9 +56,12 @@ O schema é **single-clinic** nesta fase e inclui:
 - `createAppointment({ serviceId, appointmentDate, startTime, customerName, customerPhone, notes })`
 - `listAppointmentsByDateRange(startDate, endDate)` — agenda do painel por período
 - `listAppointmentsByDate(appointmentDate)` — atalho para um único dia
+- `listScheduleBlocksByDateRange(startDate, endDate)` — bloqueios do painel por período
+- `createScheduleBlock({ blockDate, startTime, endTime, reason })`
+- `deleteScheduleBlock(blockId)` — desbloqueia o intervalo
 - `updateAppointmentStatus(appointmentId, status)` — `confirmed`, `completed` ou `cancelled`
 
-Todas retornam `{ data, error }` e não lançam exceção. Sem Supabase configurado, a lib usa estado em memória (próximo dia útil, 10:00 confirmado e 11:30 cancelado); `resetMockAppointments()` restaura o seed.
+Todas retornam `{ data, error }` e não lançam exceção. Sem Supabase configurado, a lib usa estado em memória (próximo dia útil, 10:00 confirmado, 11:30 cancelado e bloqueio 13:00–14:00); `resetMockAppointments()` restaura o seed.
 
 ## Agendamento do cliente
 
@@ -86,15 +90,17 @@ Acesse **`#/login`** pelo link “Painel do dono” no rodapé. O painel em **`#
 - **Agenda por data:** seletor com setas “Dia anterior/Próximo dia”, atalho “Hoje” e lista com horário, cliente, telefone, serviço, duração, preço, observações e status.
 - **Visão semanal:** faixa Seg–Dom com dia selecionado, dia atual e ponto nos dias com agendamentos ativos. A semana é carregada em uma única consulta e a troca de dia dentro dela é instantânea; ao cruzar a semana, os dados são recarregados.
 - **Status:** confirmar, concluir ou cancelar conforme o estado atual, com spinner, bloqueio de duplo clique, mensagem de sucesso e erro amigável.
-- **Modo demonstração:** data inicial no próximo dia útil, com os agendamentos de exemplo; novas reservas da sessão aparecem na agenda.
-- **Supabase real:** leitura/escrita protegidas por RLS de staff. Sem sessão autenticada, o painel mostra “Acesso restrito” e não carrega dados. A tela de login ainda é pendente.
+- **Bloqueios:** botão **“Bloquear horário”** abre um formulário com data, início, fim e motivo opcional, além dos atalhos “Intervalo / Almoço” e “Manutenção”. O bloqueio aparece na agenda com badge **“Bloqueado”**, estilo tracejado e botão **“Desbloquear”**.
+- **Integração com a agenda:** bloqueios entram em `busy_slots` e os slots correspondentes ficam “Ocupado” no fluxo público. Triggers no banco rejeitam reservas sobre bloqueios e bloqueios sobre atendimentos ativos.
+- **Modo demonstração:** data inicial no próximo dia útil, com agendamentos e bloqueio de exemplo; novas reservas e bloqueios da sessão aparecem na agenda.
+- **Supabase real:** leitura/escrita protegidas por RLS de staff. Sem sessão autenticada, o painel mostra “Acesso restrito” e não carrega dados; reaplique o schema atualizado para criar `schedule_blocks`.
 
 ## PWA e instalação
 
 O app é instalável e funciona offline após a primeira visita:
 
 - `public/manifest.webmanifest` — nome, escopo, `display: standalone`, cores, ícones any/maskable e atalhos para Agendar e Painel.
-- `public/sw.js` — cache `lumiere-estetica-v5` com pré-cache do shell e dos assets com hash, network-first para navegação, cache-first para estáticos e fallback offline.
+- `public/sw.js` — cache `lumiere-estetica-v6` com pré-cache do shell e dos assets com hash, network-first para navegação, cache-first para estáticos e fallback offline.
 - `public/icons/` — ícones 192, 512, maskable e apple-touch-icon.
 - `src/lib/registerServiceWorker.js` — registra o service worker **somente em produção** (`npm run build`/`preview`); o dev com HMR não é afetado.
 
@@ -104,7 +110,7 @@ Como instalar:
 - **Desktop Chrome/Edge:** ícone de instalação na barra de endereços ou menu → “Instalar Lumière”.
 - **iPhone/iPad:** Safari → Compartilhar → “Adicionar à Tela de Início”.
 
-Requisitos: HTTPS em produção (ou `localhost`) e deploy na raiz do domínio. No modo offline, landing, agendamento, login demo e painel semanal em demonstração funcionam; fontes externas e chamadas ao Supabase real continuam dependendo de rede.
+Requisitos: HTTPS em produção (ou `localhost`) e deploy na raiz do domínio. No modo offline, landing, agendamento, login demo e painel semanal com bloqueios em demonstração funcionam; fontes externas e chamadas ao Supabase real continuam dependendo de rede.
 
 ## Variáveis de ambiente
 
@@ -129,7 +135,7 @@ public/
 src/
 ├── components/
 │   ├── booking/        # fluxo de agendamento em 3 etapas
-│   ├── dashboard/      # cards, status, métricas e faixa semanal
+│   ├── dashboard/      # cards, status, métricas, faixa semanal e bloqueios
 │   └── ...             # Header, Hero, Services, HowItWorks, About, CTA, Footer
 ├── context/            # AuthProvider e AuthContext
 ├── hooks/              # useAuth

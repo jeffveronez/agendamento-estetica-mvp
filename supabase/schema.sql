@@ -7,11 +7,12 @@
 --   3. Cadastre os serviços iniciais pelo painel/SQL (não há seed neste arquivo).
 --
 -- Convenções:
---   * appointment_date e start_time/end_time representam o horário local da
---     clínica (America/Sao_Paulo); created_at é timestamptz.
+--   * appointment_date/block_date e start_time/end_time representam o horário
+--     local da clínica (America/Sao_Paulo); created_at é timestamptz.
 --   * Preços usam numeric(10,2), nunca ponto flutuante.
---   * A tabela appointments NÃO é legível por anon. A disponibilidade pública
---     é exposta apenas pela view busy_slots (data + horários, sem PII).
+--   * As tabelas appointments e schedule_blocks NÃO são legíveis por anon.
+--     A disponibilidade pública é exposta apenas pela view busy_slots
+--     (data + horários, sem PII nem motivo do bloqueio).
 -- =============================================================================
 
 begin;
@@ -62,6 +63,19 @@ create table if not exists public.appointments (
     check (char_length(btrim(customer_phone)) between 8 and 30),
   constraint appointments_notes_length
     check (notes is null or char_length(notes) <= 1000)
+);
+
+create table if not exists public.schedule_blocks (
+  id uuid primary key default gen_random_uuid(),
+  block_date date not null,
+  start_time time not null,
+  end_time time not null,
+  reason text,
+  created_at timestamptz not null default now(),
+  constraint schedule_blocks_time_order
+    check (end_time > start_time),
+  constraint schedule_blocks_reason_length
+    check (reason is null or char_length(reason) <= 200)
 );
 
 -- -----------------------------------------------------------------------------
@@ -138,6 +152,108 @@ end;
 $$;
 
 -- -----------------------------------------------------------------------------
+-- Bloqueios vs. agendamentos e vice-versa
+-- -----------------------------------------------------------------------------
+-- Os triggers são SECURITY DEFINER para que o anon que insere um agendamento
+-- consiga consultar schedule_blocks (que não tem SELECT público) e para que o
+-- staff consiga validar appointments. O trigger de bloqueio de agendamento é
+-- executado depois de appointments_set_end_time (ordem alfabética dos triggers
+-- BEFORE), portanto enxerga o end_time já calculado pela duração do serviço.
+
+create or replace function public.prevent_appointment_on_block()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  -- Serializa, por data, a criação de reservas e bloqueios concorrentes.
+  perform pg_advisory_xact_lock(
+    hashtextextended(new.appointment_date::text, 0)
+  );
+
+  if new.status in ('pending', 'confirmed') and exists (
+    select 1
+      from public.schedule_blocks b
+     where b.block_date = new.appointment_date
+       and new.start_time < b.end_time
+       and b.start_time < new.end_time
+  ) then
+    raise exception 'O horário selecionado está bloqueado pela clínica.'
+      using errcode = 'P0001';
+  end if;
+
+  return new;
+end;
+$$;
+
+drop trigger if exists appointments_validate_schedule_block on public.appointments;
+
+create trigger appointments_validate_schedule_block
+before insert or update of appointment_date, start_time, end_time, status
+on public.appointments
+for each row
+execute function public.prevent_appointment_on_block();
+
+create or replace function public.prevent_block_on_appointment()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  -- Mesmo lock da trigger de agendamentos: evita corrida entre as duas tabelas.
+  perform pg_advisory_xact_lock(
+    hashtextextended(new.block_date::text, 0)
+  );
+
+  if exists (
+    select 1
+      from public.appointments a
+     where a.appointment_date = new.block_date
+       and a.status in ('pending', 'confirmed')
+       and new.start_time < a.end_time
+       and a.start_time < new.end_time
+  ) then
+    raise exception 'Já existe um agendamento neste intervalo.'
+      using errcode = 'P0001';
+  end if;
+
+  return new;
+end;
+$$;
+
+drop trigger if exists schedule_blocks_validate_appointments on public.schedule_blocks;
+
+create trigger schedule_blocks_validate_appointments
+before insert or update of block_date, start_time, end_time
+on public.schedule_blocks
+for each row
+execute function public.prevent_block_on_appointment();
+
+do $$
+begin
+  if not exists (
+    select 1
+      from pg_constraint
+     where conname = 'schedule_blocks_no_overlap'
+       and conrelid = 'public.schedule_blocks'::regclass
+  ) then
+    alter table public.schedule_blocks
+      add constraint schedule_blocks_no_overlap
+      exclude using gist (
+        block_date with =,
+        (tsrange(
+          block_date + start_time,
+          block_date + end_time,
+          '[)'
+        )) with &&
+      );
+  end if;
+end;
+$$;
+
+-- -----------------------------------------------------------------------------
 -- Índices úteis
 -- -----------------------------------------------------------------------------
 
@@ -158,6 +274,9 @@ create index if not exists appointments_customer_phone_idx
 create index if not exists appointments_created_at_idx
   on public.appointments (created_at desc);
 
+create index if not exists schedule_blocks_date_idx
+  on public.schedule_blocks (block_date, start_time);
+
 -- -----------------------------------------------------------------------------
 -- Disponibilidade pública sem PII
 -- -----------------------------------------------------------------------------
@@ -173,10 +292,16 @@ select
   start_time,
   end_time
 from public.appointments
-where status in ('pending', 'confirmed');
+where status in ('pending', 'confirmed')
+union all
+select
+  block_date as appointment_date,
+  start_time,
+  end_time
+from public.schedule_blocks;
 
 comment on view public.busy_slots is
-  'Horários ocupados (pending/confirmed) expostos ao público sem dados pessoais.';
+  'Horários ocupados por agendamentos ativos ou bloqueios, sem dados pessoais nem motivo.';
 
 -- -----------------------------------------------------------------------------
 -- Helper de staff: role definida em auth.users.raw_app_meta_data
@@ -205,6 +330,7 @@ grant execute on function public.is_clinic_staff() to authenticated;
 
 alter table public.services enable row level security;
 alter table public.appointments enable row level security;
+alter table public.schedule_blocks enable row level security;
 
 revoke all on table public.services from anon, authenticated;
 grant select on table public.services to anon, authenticated;
@@ -214,6 +340,10 @@ grant insert, update, delete on table public.services to authenticated;
 revoke all on table public.appointments from anon, authenticated;
 grant insert on table public.appointments to anon;
 grant select, insert, update, delete on table public.appointments to authenticated;
+
+-- Bloqueios são exclusivos do staff; anon nunca lê motivo/data de bloqueio direto.
+revoke all on table public.schedule_blocks from anon, authenticated;
+grant select, insert, update, delete on table public.schedule_blocks to authenticated;
 
 revoke all on table public.busy_slots from anon, authenticated;
 grant select on table public.busy_slots to anon, authenticated;
@@ -319,6 +449,40 @@ create policy "appointments_staff_update"
 drop policy if exists "appointments_staff_delete" on public.appointments;
 create policy "appointments_staff_delete"
   on public.appointments
+  for delete
+  to authenticated
+  using (public.is_clinic_staff());
+
+
+-- -----------------------------------------------------------------------------
+-- Políticas RLS — schedule_blocks
+-- -----------------------------------------------------------------------------
+
+drop policy if exists "schedule_blocks_staff_read" on public.schedule_blocks;
+create policy "schedule_blocks_staff_read"
+  on public.schedule_blocks
+  for select
+  to authenticated
+  using (public.is_clinic_staff());
+
+drop policy if exists "schedule_blocks_staff_insert" on public.schedule_blocks;
+create policy "schedule_blocks_staff_insert"
+  on public.schedule_blocks
+  for insert
+  to authenticated
+  with check (public.is_clinic_staff());
+
+drop policy if exists "schedule_blocks_staff_update" on public.schedule_blocks;
+create policy "schedule_blocks_staff_update"
+  on public.schedule_blocks
+  for update
+  to authenticated
+  using (public.is_clinic_staff())
+  with check (public.is_clinic_staff());
+
+drop policy if exists "schedule_blocks_staff_delete" on public.schedule_blocks;
+create policy "schedule_blocks_staff_delete"
+  on public.schedule_blocks
   for delete
   to authenticated
   using (public.is_clinic_staff());

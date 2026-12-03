@@ -69,7 +69,9 @@ const MOCK_SERVICES = [
 ]
 
 let mockAppointments = []
+let mockBlocks = []
 let mockSequence = 0
+let mockBlockSequence = 0
 
 const clinicClock = new Intl.DateTimeFormat('en-GB', {
   timeZone: CLINIC_TIME_ZONE,
@@ -208,6 +210,33 @@ function mapOwnerError(error, fallbackMessage) {
   return mapDatabaseError(error, fallbackMessage)
 }
 
+function mapBlockError(error, fallbackMessage) {
+  if (error?.code === 'P0001' || error?.code === '23P01') {
+    return {
+      code: 'BLOCK_CONFLICT',
+      message:
+        'Este intervalo conflita com um agendamento ou outro bloqueio.',
+    }
+  }
+
+  if (error?.code === '42P01') {
+    return {
+      code: 'SCHEMA_NOT_READY',
+      message:
+        'A gestão de bloqueios ainda não está disponível. Aplique o schema atualizado no Supabase.',
+    }
+  }
+
+  if (error?.code === '23514') {
+    return {
+      code: 'VALIDATION_ERROR',
+      message: 'Os dados do bloqueio não são válidos.',
+    }
+  }
+
+  return mapOwnerError(error, fallbackMessage)
+}
+
 function normalizeAppointmentRow(row) {
   const relation = row.services
   const service = Array.isArray(relation) ? relation[0] : relation
@@ -228,6 +257,12 @@ function mapDatabaseError(error, fallbackMessage) {
         code: 'SLOT_CONFLICT',
         message:
           'Este horário acabou de ser reservado. Escolha outro horário disponível.',
+      }
+    case 'P0001':
+      return {
+        code: 'SLOT_CONFLICT',
+        message:
+          'Este horário não está disponível. Escolha outro horário ou data.',
       }
     case '23503':
       return {
@@ -286,16 +321,34 @@ function buildMockAppointments() {
   ]
 }
 
+function buildMockBlocks() {
+  const seedDate = getNextOpenDay()
+  const createdAt = '2026-01-01T12:00:00.000Z'
+
+  return [
+    {
+      id: 'demo-block-1',
+      block_date: seedDate,
+      start_time: '13:00',
+      end_time: '14:00',
+      reason: 'Intervalo / Almoço',
+      created_at: createdAt,
+    },
+  ]
+}
+
 function seedMockState() {
   mockAppointments = buildMockAppointments()
+  mockBlocks = buildMockBlocks()
   mockSequence = 0
+  mockBlockSequence = 0
 }
 
 seedMockState()
 
 /**
- * Restaura os dados de demonstração. Útil em testes e em um eventual botão
- * "reiniciar demonstração"; não afeta o Supabase real.
+ * Restaura os agendamentos e bloqueios de demonstração. Útil em testes e em
+ * um eventual botão "reiniciar demonstração"; não afeta o Supabase real.
  */
 export function resetMockAppointments() {
   seedMockState()
@@ -310,19 +363,30 @@ function normalizeServices(services) {
 
 async function fetchOccupiedSlots(appointmentDate) {
   if (!supabase) {
+    const appointments = mockAppointments
+      .filter(
+        (appointment) =>
+          appointment.appointment_date === appointmentDate &&
+          ACTIVE_STATUSES.includes(appointment.status),
+      )
+      .map((appointment) => ({
+        appointment_date: appointment.appointment_date,
+        start_time: appointment.start_time,
+        end_time: appointment.end_time,
+      }))
+
+    const blocks = mockBlocks
+      .filter((block) => block.block_date === appointmentDate)
+      .map((block) => ({
+        appointment_date: block.block_date,
+        start_time: block.start_time,
+        end_time: block.end_time,
+      }))
+
     return {
-      data: mockAppointments
-        .filter(
-          (appointment) =>
-            appointment.appointment_date === appointmentDate &&
-            ACTIVE_STATUSES.includes(appointment.status),
-        )
-        .map((appointment) => ({
-          appointment_date: appointment.appointment_date,
-          start_time: appointment.start_time,
-          end_time: appointment.end_time,
-        }))
-        .sort((a, b) => a.start_time.localeCompare(b.start_time)),
+      data: [...appointments, ...blocks].sort((a, b) =>
+        a.start_time.localeCompare(b.start_time),
+      ),
       error: null,
     }
   }
@@ -455,6 +519,203 @@ export async function listAppointmentsByDateRange(startDate, endDate) {
  */
 export async function listAppointmentsByDate(appointmentDate) {
   return listAppointmentsByDateRange(appointmentDate, appointmentDate)
+}
+
+/**
+ * Lista os bloqueios de horário de um período (inclusive), para o painel.
+ * No Supabase requer staff autenticado (RLS); no modo demonstração lê o
+ * estado local.
+ *
+ * Retorna { data: ScheduleBlock[], error }.
+ */
+export async function listScheduleBlocksByDateRange(startDate, endDate) {
+  if (
+    !isValidDate(startDate) ||
+    !isValidDate(endDate) ||
+    startDate > endDate
+  ) {
+    return listErrorResult(
+      'INVALID_DATE',
+      'Informe um período de datas válido no formato AAAA-MM-DD.',
+    )
+  }
+
+  if (!supabase) {
+    return {
+      data: mockBlocks
+        .filter(
+          (block) =>
+            block.block_date >= startDate && block.block_date <= endDate,
+        )
+        .map((block) => ({ ...block }))
+        .sort(
+          (a, b) =>
+            a.block_date.localeCompare(b.block_date) ||
+            a.start_time.localeCompare(b.start_time),
+        ),
+      error: null,
+    }
+  }
+
+  const { data, error } = await supabase
+    .from('schedule_blocks')
+    .select(
+      'id, block_date, start_time, end_time, reason, created_at',
+    )
+    .gte('block_date', startDate)
+    .lte('block_date', endDate)
+    .order('block_date', { ascending: true })
+    .order('start_time', { ascending: true })
+
+  if (error) {
+    const mapped = mapBlockError(
+      error,
+      'Não foi possível carregar os bloqueios de horário.',
+    )
+    return listErrorResult(mapped.code, mapped.message)
+  }
+
+  return { data: data ?? [], error: null }
+}
+
+/**
+ * Cria um bloqueio de horário para o staff. O backend valida conflitos com
+ * agendamentos ativos e com outros bloqueios.
+ *
+ * @param {{ blockDate: string, startTime: string, endTime: string, reason?: string }} input
+ * @returns {Promise<{ data: object | null, error: object | null }>}
+ */
+export async function createScheduleBlock(input) {
+  const blockDate = input?.blockDate
+  const startTime = normalizeTime(input?.startTime)
+  const endTime = normalizeTime(input?.endTime)
+  const reason =
+    typeof input?.reason === 'string' ? input.reason.trim() : ''
+
+  if (!isValidDate(blockDate)) {
+    return errorResult(
+      'INVALID_DATE',
+      'Informe uma data válida no formato AAAA-MM-DD.',
+    )
+  }
+
+  if (!startTime || !endTime) {
+    return errorResult(
+      'INVALID_TIME',
+      'Informe horários de início e fim no formato HH:MM.',
+    )
+  }
+
+  if (startTime >= endTime) {
+    return errorResult(
+      'VALIDATION_ERROR',
+      'O horário final deve ser posterior ao inicial.',
+    )
+  }
+
+  if (reason.length > 200) {
+    return errorResult(
+      'VALIDATION_ERROR',
+      'O motivo deve ter no máximo 200 caracteres.',
+    )
+  }
+
+  if (!supabase) {
+    const appointmentConflict = mockAppointments.some(
+      (appointment) =>
+        appointment.appointment_date === blockDate &&
+        ACTIVE_STATUSES.includes(appointment.status) &&
+        startTime < appointment.end_time &&
+        appointment.start_time < endTime,
+    )
+
+    const blockConflict = mockBlocks.some(
+      (block) =>
+        block.block_date === blockDate &&
+        startTime < block.end_time &&
+        block.start_time < endTime,
+    )
+
+    if (appointmentConflict || blockConflict) {
+      return errorResult(
+        'BLOCK_CONFLICT',
+        'Este intervalo conflita com um agendamento ou outro bloqueio.',
+      )
+    }
+
+    const block = {
+      id: `demo-block-${String(++mockBlockSequence).padStart(3, '0')}`,
+      block_date: blockDate,
+      start_time: startTime,
+      end_time: endTime,
+      reason: reason || null,
+      created_at: new Date().toISOString(),
+    }
+
+    mockBlocks.push(block)
+    return { data: { ...block }, error: null }
+  }
+
+  const { data, error } = await supabase
+    .from('schedule_blocks')
+    .insert({
+      block_date: blockDate,
+      start_time: startTime,
+      end_time: endTime,
+      reason: reason || null,
+    })
+    .select('id, block_date, start_time, end_time, reason, created_at')
+    .single()
+
+  if (error) {
+    return {
+      data: null,
+      error: mapBlockError(
+        error,
+        'Não foi possível criar o bloqueio de horário.',
+      ),
+    }
+  }
+
+  return { data, error: null }
+}
+
+/**
+ * Remove um bloqueio de horário (desbloqueia o intervalo).
+ *
+ * Retorna { data: { id } | null, error }.
+ */
+export async function deleteScheduleBlock(blockId) {
+  if (!blockId || typeof blockId !== 'string') {
+    return errorResult('VALIDATION_ERROR', 'Bloqueio inválido.')
+  }
+
+  if (!supabase) {
+    const index = mockBlocks.findIndex((block) => block.id === blockId)
+
+    if (index === -1) {
+      return errorResult('NOT_FOUND', 'Bloqueio não encontrado.')
+    }
+
+    mockBlocks.splice(index, 1)
+    return { data: { id: blockId }, error: null }
+  }
+
+  const { data, error } = await supabase
+    .from('schedule_blocks')
+    .delete()
+    .eq('id', blockId)
+    .select('id')
+    .single()
+
+  if (error) {
+    return {
+      data: null,
+      error: mapBlockError(error, 'Não foi possível remover o bloqueio.'),
+    }
+  }
+
+  return { data, error: null }
 }
 
 /**

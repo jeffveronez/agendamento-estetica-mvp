@@ -3,8 +3,8 @@
 > Documentação viva do projeto. Atualize este arquivo a cada mudança relevante de escopo, regra de negócio ou arquitetura.
 
 **Última atualização:** 03/12/2026
-**Versão:** 0.7.0 — navegação de data e visão semanal
-**Status:** landing, reserva, login, painel e PWA validados; navegação por dia e faixa semanal implementadas. Teste de escrita real com sessão staff e demais automações do painel ainda pendentes.
+**Versão:** 0.8.0 — gestão de bloqueios horários
+**Status:** landing, reserva, login, painel e PWA validados; bloqueios de horário implementados no painel e integrados a `busy_slots`. Aplicação do schema no Supabase real e teste de escrita com sessão staff ainda pendentes.
 
 ---
 
@@ -36,7 +36,7 @@ Criar um mini app SaaS de agendamento online para uma clínica de estética, no 
 - PWA instalável no celular e no desktop, com cache do app shell e funcionamento offline básico.
 - Catálogo de serviços com duração e preço.
 - Fluxo de agendamento do cliente implementado na seção `#agendar` (serviço → data → horário → dados → confirmação).
-- Painel do dono com agenda por data, navegação diária, visão semanal, resumo do dia e alteração de status (base implementada em modo demonstração e via RLS).
+- Painel do dono com agenda por data, navegação diária, visão semanal, resumo do dia, alteração de status e gestão de bloqueios horários (base implementada em modo demonstração e via RLS).
 - Regras de disponibilidade e bloqueio de horários concorrentes.
 - Login do dono com e-mail/senha via Supabase Auth, sessão persistente e logout.
 - Autenticação de clientes ainda pendente.
@@ -108,6 +108,8 @@ O projeto usa **JavaScript (JSX)** nesta fase. A camada de acesso ao Supabase fi
     │   ├── dashboard/
     │   │   ├── AppointmentCard.jsx     # linha da agenda + ações de status
     │   │   ├── MetricCard.jsx
+    │   │   ├── ScheduleBlockCard.jsx   # bloqueio com badge e desbloquear
+    │   │   ├── ScheduleBlockForm.jsx   # formulário de bloqueio
     │   │   ├── StatusBadge.jsx
     │   │   ├── WeekStrip.jsx           # faixa Seg–Dom + indicadores
     │   │   └── statusMeta.js
@@ -181,7 +183,7 @@ O schema inicial está em `supabase/schema.sql` e deve ser executado no SQL Edit
 
 1. Acesse o Dashboard do projeto → **SQL Editor** → **New query**.
 2. Cole o conteúdo completo de `supabase/schema.sql` e clique em **Run**.
-3. Confirme em **Table Editor** que `services` e `appointments` existem e, em **Database → Views**, que `busy_slots` foi criada.
+3. Confirme em **Table Editor** que `services`, `appointments` e `schedule_blocks` existem e, em **Database → Views**, que `busy_slots` foi criada.
 4. Cadastre os serviços iniciais (pelo Table Editor ou por SQL). O script não insere seed.
 5. Para o dono, defina `app_metadata` do usuário como `{"role":"owner"}` (Dashboard/Auth ou Admin API com service role no servidor). `user_metadata` não concede acesso.
 6. O script é **idempotente**: pode ser reaplicado sem apagar dados; tabelas usam `IF NOT EXISTS`, políticas são recriadas e a constraint só é adicionada se ainda não existir. Mudanças estruturais futuras devem ser feitas em migrations versionadas.
@@ -220,11 +222,32 @@ Proteções no banco:
 
 - **Trigger `appointments_set_end_time`**: recalcula `end_time` a partir de `services.duration_minutes` no insert/update, impedindo que o cliente “estenda” o atendimento. Também rejeita atendimento que cruzaria a meia-noite.
 - **Constraint `appointments_no_overlap`**: `EXCLUDE USING gist` sobre a data e o intervalo `[start_time, end_time)`, aplicada somente a `pending` e `confirmed`. É a garantia final contra duas reservas simultâneas no mesmo horário; cancelados não bloqueiam.
+- **Trigger `appointments_validate_schedule_block`**: impede reserva ativa que intersecte um bloqueio. Roda depois de `appointments_set_end_time` (ordem alfabética dos triggers `BEFORE`) e é `security definer` para consultar `schedule_blocks`, que não tem leitura pública.
 - **Índices**: `appointments_date_status_idx` (data/hora dos ativos), `appointments_service_id_idx`, `appointments_customer_phone_idx` e `appointments_created_at_idx`.
+
+#### Tabela `schedule_blocks`
+
+| Campo | Tipo | Regras |
+| --- | --- | --- |
+| `id` | `uuid` | PK, default `gen_random_uuid()` |
+| `block_date` | `date` | Data local do bloqueio |
+| `start_time` | `time` | Início |
+| `end_time` | `time` | Fim; precisa ser maior que o início |
+| `reason` | `text` | Opcional, até 200 caracteres; nunca exposto ao público |
+| `created_at` | `timestamptz` | Default `now()` |
+
+Proteções no banco:
+
+- **Constraint `schedule_blocks_time_order`**: `end_time > start_time`.
+- **Constraint `schedule_blocks_no_overlap`**: `EXCLUDE USING gist` sobre data + intervalo, impedindo dois bloqueios sobrepostos.
+- **Trigger `schedule_blocks_validate_appointments`**: rejeita bloqueio que intersecte agendamento `pending`/`confirmed`; cancelados e no-show não impedem.
+- **Trigger `prevent_appointment_on_block`**: rejeita reserva ativa sobre bloqueio, inclusive quando o insert público chega com `end_time` adulterado.
+- **Locks transacionais por data** nos dois triggers (`pg_advisory_xact_lock`): serializam a criação concorrente de reserva e bloqueio, evitando corrida entre as tabelas.
+- **Índice** `schedule_blocks_date_idx` em `block_date, start_time`.
 
 #### View pública `busy_slots`
 
-Expõe **apenas** `appointment_date`, `start_time` e `end_time` de agendamentos `pending`/`confirmed`. É intencionalmente `security definer` com `security_barrier`: a tabela `appointments` não tem `SELECT` para `anon`, mas a view pode projetar somente os horários ocupados. Nunca adicionar nome, telefone, observações ou `id` a essa projeção.
+Expõe **apenas** `appointment_date`, `start_time` e `end_time` de agendamentos `pending`/`confirmed` **e** de `schedule_blocks`, via `UNION ALL`. É intencionalmente `security definer` com `security_barrier`: nem `appointments` nem `schedule_blocks` têm `SELECT` para `anon`, mas a view pode projetar somente os horários ocupados. Nunca adicionar nome, telefone, observações, motivo ou `id` a essa projeção.
 
 #### Matriz de acesso inicial
 
@@ -232,6 +255,7 @@ Expõe **apenas** `appointment_date`, `start_time` e `end_time` de agendamentos 
 | --- | --- | --- | --- |
 | `services` | Lê somente ativos | Lê somente ativos | Lê todos + CRUD |
 | `appointments` | Sem `SELECT`; só `INSERT` pending | Sem `SELECT`; só `INSERT` pending | `SELECT`, `INSERT`, `UPDATE`, `DELETE` |
+| `schedule_blocks` | Sem acesso | Sem acesso | `SELECT`, `INSERT`, `UPDATE`, `DELETE` |
 | `busy_slots` | `SELECT` | `SELECT` | `SELECT` |
 
 Regras da política pública de inserção:
@@ -239,7 +263,8 @@ Regras da política pública de inserção:
 - `status = 'pending'` e serviço ativo;
 - data entre hoje e 60 dias à frente;
 - pelo menos 4h de antecedência;
-- dentro do funcionamento (seg–sex 09h–19h; sáb 09h–14h; domingo fechado).
+- dentro do funcionamento (seg–sex 09h–19h; sáb 09h–14h; domingo fechado);
+- o trigger de bloqueio rejeita o insert se o intervalo intersectar um bloqueio da clínica.
 
 O papel de staff é lido de `auth.jwt().app_metadata.role` (somente `owner`/`staff`). Esse campo não é editável pelo próprio usuário; `user_metadata` **não** concede acesso. A função `is_clinic_staff()` é `security definer`, com `search_path` fixo, e executável apenas por `authenticated`.
 
@@ -253,13 +278,13 @@ O papel de staff é lido de `auth.jwt().app_metadata.role` (somente `owner`/`sta
 - **Slots na UI:** horários que colidem com qualquer atendimento ativo são exibidos desabilitados e riscados; a checagem usa `[início, fim)` e a duração do serviço selecionado.
 - **Antecedência na UI:** para o dia atual, horários com menos de 4h são omitidos; datas fora da janela de 60 dias não são aceitas.
 - **Duração:** `end_time` é calculado pelo banco a partir de `services.duration_minutes`. O cliente não consegue inflar o intervalo.
-- **Conflito:** um horário está ocupado se `[início, fim)` intersectar um agendamento `pending` ou `confirmed`. Intervalos adjacentes (um termina 11:00, outro começa 11:00) são permitidos.
+- **Conflito:** um horário está ocupado se `[início, fim)` intersectar um agendamento `pending`/`confirmed` ou um `schedule_blocks`. Intervalos adjacentes (um termina 11:00, outro começa 11:00) são permitidos.
 - **Cancelados:** `cancelled` não aparece em `busy_slots` nem na constraint de exclusão, liberando o slot imediatamente.
 - **Antecedência:** reservas no passado, com menos de 4h ou com mais de 60 dias são rejeitadas tanto na lib quanto na RLS.
-- **Disponibilidade pública:** consultada pela view `busy_slots`, que não expõe cliente, serviço ou observações.
-- **Concorrência:** a constraint `appointments_no_overlap` é a garantia final contra double booking. Duas requisições simultâneas não conseguem confirmar o mesmo horário, mesmo que passem pelo pré-check da lib.
+- **Disponibilidade pública:** consultada pela view `busy_slots`, que não expõe cliente, serviço, observações ou motivo do bloqueio.
+- **Concorrência:** `appointments_no_overlap` cobre double booking entre reservas; triggers com advisory lock por data serializam reserva × bloqueio, e `schedule_blocks_no_overlap` cobre bloqueio × bloqueio. Duas requisições simultâneas não conseguem criar intervalos sobrepostos.
 - **Buffer de 10 min:** previsto, mas **não implementado** nesta etapa; os intervalos bloqueados são exatamente `start_time`–`end_time`.
-- **Bloqueios manuais do dono:** almoço, folga e feriado ainda dependem de uma tabela futura (`schedule_blocks`); nesta etapa, apenas agendamentos ocupam a agenda.
+- **Bloqueios manuais do dono:** implementados em `schedule_blocks`; o dono cria data/início/fim/motivo no painel e o intervalo entra em `busy_slots`. Bloquear sobre agendamento ativo é rejeitado; cancelar/remover o bloqueio libera o slot.
 - **Status:** `pending` → `confirmed` → `completed`; alternativas `cancelled` e `no_show`. Apenas `pending` e `confirmed` ocupam a agenda; o público só cria `pending`.
 
 ### 4.4 Fluxo do cliente
@@ -291,10 +316,13 @@ O fluxo está implementado na seção `#agendar` da landing, em `src/components/
 - `listActiveServices()`: serviços ativos, ordenados por nome.
 - `getOccupiedSlots(date)`: intervalos ocupados da data, ignorando cancelados.
 - `listAppointmentsByDateRange(startDate, endDate)`: agenda do período com serviço e cliente; usada pelo painel para carregar a semana em uma consulta. `listAppointmentsByDate(date)` delega para o mesmo intervalo de um dia.
+- `listScheduleBlocksByDateRange(startDate, endDate)`: bloqueios do período, somente staff.
+- `createScheduleBlock({ blockDate, startTime, endTime, reason })`: cria bloqueio com validação e conflito no banco; no demo valida contra o estado em memória.
+- `deleteScheduleBlock(id)`: remove/desbloqueia; no demo libera o intervalo imediatamente.
 - `updateAppointmentStatus(id, status)`: altera o status pelo painel, com RLS de staff.
 - `createAppointment({ serviceId, appointmentDate, startTime, customerName, customerPhone, notes })`: valida serviço, janela, funcionamento, antecedência e conflito; cria `pending`.
-- Códigos de erro previstos: `VALIDATION_ERROR`, `INVALID_DATE`, `INVALID_TIME`, `DATE_OUT_OF_RANGE`, `MIN_ADVANCE`, `CLOSED_DAY`, `OUTSIDE_BUSINESS_HOURS`, `SERVICE_NOT_FOUND`, `SLOT_CONFLICT`, `PERMISSION_DENIED` e `DATABASE_ERROR`.
-- **Modo demonstração:** sem Supabase configurado, usa serviços e agendamentos em memória. O seed fica no próximo dia útil (10:00 confirmado; 11:30 cancelado) e `resetMockAppointments()` restaura o estado. Nenhuma exceção é lançada por falta de credenciais.
+- Códigos de erro previstos: `VALIDATION_ERROR`, `INVALID_DATE`, `INVALID_TIME`, `DATE_OUT_OF_RANGE`, `MIN_ADVANCE`, `CLOSED_DAY`, `OUTSIDE_BUSINESS_HOURS`, `SERVICE_NOT_FOUND`, `SLOT_CONFLICT`, `BLOCK_CONFLICT`, `SCHEMA_NOT_READY`, `PERMISSION_DENIED` e `DATABASE_ERROR`.
+- **Modo demonstração:** sem Supabase configurado, usa serviços, agendamentos e bloqueios em memória. O seed fica no próximo dia útil (10:00 confirmado; 11:30 cancelado; bloqueio 13:00–14:00 “Intervalo / Almoço”) e `resetMockAppointments()` restaura tudo. Nenhuma exceção é lançada por falta de credenciais.
 
 ### 4.5 Painel do dono
 
@@ -304,7 +332,7 @@ O painel base está disponível em **`#/painel`** (link “Painel do dono” no 
 
 - **Seleção de data:** input nativo, setas “Dia anterior”/“Próximo dia” e atalhos “Hoje” e “Dia de exemplo” (este último apenas no modo demonstração). A data padrão é hoje no modo real e o próximo dia útil no modo demonstração.
 - **Visão semanal:** faixa Seg–Dom da semana da data selecionada, com intervalo `dd/mm – dd/mm`. Destaca o dia selecionado (esmeralda), o dia atual (contorno dourado) e mostra um ponto nos dias com agendamentos ativos. Clicar em qualquer dia troca a data imediatamente.
-- **Carregamento por semana:** `listAppointmentsByDateRange(weekStart, weekEnd)` busca a semana em uma consulta. Ao navegar entre dias da semana já carregada, lista, total, confirmados e receita são derivados no cliente sem novo request; ao cruzar a semana, os dados são recarregados.
+- **Carregamento por semana:** `listAppointmentsByDateRange(weekStart, weekEnd)` e `listScheduleBlocksByDateRange(weekStart, weekEnd)` buscam a semana em paralelo. Ao navegar entre dias da semana já carregada, agenda, total, confirmados e receita são derivados no cliente sem novo request; ao cruzar a semana, os dados são recarregados.
 - **Indicador semanal:** o ponto considera agendamentos `pending`, `confirmed` ou `completed`; cancelados e no-show não acendem o marcador (mas continuam na lista do dia).
 - **Resumo do dia:** três indicadores — total de agendamentos (todos os status), confirmados e receita estimada.
   - Receita estimada soma os serviços com status `pending`, `confirmed` ou `completed`; `cancelled` e `no_show` ficam fora. Tudo é recalculado ao trocar de dia ou de status.
@@ -318,9 +346,10 @@ O painel base está disponível em **`#/painel`** (link “Painel do dono” no 
 - **Demonstração:** o seed do próximo dia útil aparece com 10:00 confirmado e 11:30 cancelado. Reservas feitas no fluxo do cliente nesta mesma sessão entram na agenda; alterações de status são simuladas.
 - **Acesso real:** o painel é protegido por login. A leitura/escrita em `appointments` passa pela RLS de staff, e a sessão do Supabase Auth é recuperada ao carregar o app. Sem sessão, o usuário é levado a `#/login`; sem papel `owner`/`staff`, o acesso é negado.
 - **Logout:** botão visível “Sair” no header do painel (ícone no mobile), com loading e erro amigável.
-- **Responsividade:** cards de métricas em coluna no mobile e três colunas a partir de `sm`; faixa semanal em 7 colunas (30 px por dia em 320 px), setas de 40 px e agenda em cards empilhados, sem overflow em 320, 390 e 1440 px.
+- **Responsividade:** cards de métricas em coluna no mobile e três colunas a partir de `sm`; faixa semanal em 7 colunas (30 px por dia em 320 px), setas de 40 px, formulário e blocos empilhados, sem overflow em 320, 390 e 1440 px.
 - **Navegação:** rota por hash (`#/painel`) com link de volta ao site; funciona offline no modo demonstração e não exige rewrite no hosting.
-- **Atualização:** o botão “Atualizar” recarrega a semana; alterações de status refletem na lista, no resumo e no ponto da faixa semanal.
+- **Atualização:** o botão “Atualizar” recarrega a semana (agenda + bloqueios); alterações de status refletem na lista, no resumo e no ponto da faixa semanal. Bloqueios não entram nos cards de métricas nem no ponto semanal.
+- **Bloqueios sem schema:** se a consulta a `schedule_blocks` falhar (ex.: schema antigo), a agenda continua carregando e exibe um aviso com a mensagem `SCHEMA_NOT_READY`.
 
 **Ainda pendente:** recuperação de senha, agenda semanal, criação manual de agendamento, CRUD de serviços, bloqueios, lista de clientes, no-show e relatórios. O schema é single-clinic; o acesso de staff é global nesta fase, não por `clinic_id`.
 
@@ -385,7 +414,7 @@ cp .env.example .env.local
 - **Componentes:** navegação fixa com menu mobile, hero com prévia de agendamento, catálogo de serviços, passo a passo, apresentação da clínica, CTA e rodapé.
 - **Agendamento:** seção com stepper (Serviço → Data e horário → Seus dados), cards de serviço, date picker, grade de slots, formulário, resumo lateral e confirmação. Estados de loading, vazio, erro e sucesso são visuais e acessíveis.
 - **Login:** rota `#/login` com card em duas colunas no desktop, painel esmeralda decorativo, formulário acessível, mostrar/ocultar senha, loading, erros e acesso de demonstração em um clique.
-- **Painel do dono:** rota `#/painel` com header próprio (incluindo Sair), resumo em cards, filtro por data com setas, faixa semanal Seg–Dom, lista de agendamentos e ações de status com loading/sucesso/erro. Link “Painel do dono” no rodapé da landing aponta para o login.
+- **Painel do dono:** rota `#/painel` com header próprio (incluindo Sair), resumo em cards, filtro por data com setas, faixa semanal Seg–Dom, formulário de bloqueio, linha do tempo de agendamentos/bloqueios e ações de status com loading/sucesso/erro. Link “Painel do dono” no rodapé da landing aponta para o login.
 - **Responsividade:** layout de 1 coluna no mobile, 2–4 colunas a partir de `sm`/`lg`/`xl`. Landing, agendamento, login e painel sem overflow horizontal em 320, 390 e 1440 px (ajustes com `min-w-0`). No mobile, o resumo do agendamento precede o formulário, a semana cabe em 7 colunas, os headers usam ações compactas e o logo do painel oculta o subtítulo abaixo de 360 px.
 - **PWA:** manifesto, ícones any/maskable, meta tags mobile/desktop e service worker de produção; a landing pode ser instalada e aberta offline após a primeira visita.
 - **Acessibilidade:** HTML semântico, `aria-label` em ícones e controles, foco visível, contraste adequado e menu com `aria-expanded`.
@@ -406,16 +435,29 @@ cp .env.example .env.local
   - requisições cross-origin e rotas `/rest/`, `/auth/` e `/storage/` não são interceptadas nem cacheadas;
   - no `activate`, versões antigas do cache são removidas.
 - **Registro:** `src/lib/registerServiceWorker.js`, chamado em `main.jsx`, registra apenas em produção (`import.meta.env.PROD`). O modo dev com HMR não recebe service worker; falhas de registro são silenciosas.
-- **Versão do cache:** `lumiere-estetica-v5`. Incremente ao mudar a estratégia de cache, os ícones ou o shell.
+- **Versão do cache:** `lumiere-estetica-v6`. Incremente ao mudar a estratégia de cache, os ícones ou o shell.
 - **Instalação:** no Android/Chrome, menu → “Instalar app”; no desktop Chrome/Edge, ícone de instalação na barra de endereços; no iPhone/iPad, Safari → Compartilhar → “Adicionar à Tela de Início”. Requer HTTPS (ou `localhost`).
 - **Offline:** depois da primeira visita, landing, agendamento, login, painel e assets ficam disponíveis. Em modo demonstração é possível autenticar com um clique e usar o painel offline; fontes do Google e APIs do Supabase continuam dependendo de rede.
 - **Atalhos:** o manifesto oferece “Agendar horário” (`/#agendar`) e “Painel do dono” (`/#/painel`).
 - **Limites desta etapa:** sem push notifications, background sync ou aviso de nova versão; deployments devem ser na raiz do domínio (paths absolutos).
-- **Validação:** Chrome reportou `installabilityErrors: []`; manifest e ícones responderam 200; service worker ativado com cache v5; reload offline serviu login e o painel com a faixa semanal a partir do cache.
+- **Validação:** Chrome reportou `installabilityErrors: []`; manifest e ícones responderam 200; service worker ativado com cache v6; reload offline serviu login, painel semanal, bloqueio seed e criação de bloqueio no modo demonstração a partir do cache.
 
 ---
 
 ## 8. Histórico inicial
+
+### 2026-12-03 — v0.8.0 (gestão de bloqueios horários)
+
+- Criada a tabela `schedule_blocks` (data, início, fim, motivo opcional) com constraints de ordem e sobreposição.
+- `busy_slots` passou a unir agendamentos ativos e bloqueios, sem expor motivo ou PII.
+- Triggers recíprocos impedem reserva × bloqueio e bloqueio × agendamento ativo; advisory locks por data serializam operações concorrentes.
+- RLS: `schedule_blocks` é exclusivo do staff; anon só vê os intervalos ocupados pela view.
+- Painel ganhou o botão “Bloquear horário”, formulário com motivo e atalhos, além do card “Bloqueado” com “Desbloquear”.
+- Agenda do dia agora mistura agendamentos e bloqueios em ordem cronológica; métricas e faixa semanal continuam considerando apenas agendamentos.
+- Fallback demo inclui bloqueio seed 13:00–14:00 e impede reservas públicas nesse intervalo.
+- Validado em PostgreSQL local: RLS, conflitos, view pública, delete, schema reaplicado e lock transacional.
+- Validado no browser: criação, erro de conflito, bloqueio em outra semana, remoção, slots públicos ocupados/liberados e responsividade em 320/390/1440.
+- PWA atualizado para cache v6 e validado offline com bloqueios (inclusive criação); documentação e versão 0.8.0.
 
 ### 2026-12-03 — v0.7.0 (navegação de data e visão semanal)
 
@@ -510,9 +552,9 @@ cp .env.example .env.local
 
 1. **Teste real de staff:** criar uma conta owner/staff em staging, validar login, leitura e atualização de status via RLS e o logout.
 2. **Autenticação complementar:** recuperação de senha, convite/criação de usuários staff e proteção contra abuso no login.
-3. **Painel:** agenda semanal, criação manual, CRUD de serviços, bloqueios, no-show, lista de clientes e relatórios.
-4. **Ambiente de staging:** confirmar o schema no projeto Supabase, cadastrar os serviços definitivos e testar um insert/update real antes de produção.
-5. **Bloqueios e buffer:** tabela `schedule_blocks`, buffer de 10 min e tabela de feriados.
+3. **Painel:** criação manual de agendamentos, CRUD de serviços, no-show, lista de clientes e relatórios.
+4. **Ambiente de staging:** reaplicar o schema atualizado no projeto Supabase (incluindo `schedule_blocks`), cadastrar os serviços definitivos e testar insert/update real antes de produção.
+5. **Buffer e feriados:** buffer de 10 min entre atendimentos e tabela de feriados; os bloqueios manuais já estão implementados.
 6. **Robustez:** rate limit/captcha na reserva pública, testes unitários adicionais da disponibilidade e alerta de nova versão do PWA.
 7. **Deploy:** Vercel/Netlify com as variáveis configuradas no painel do provedor.
 8. **Notificações:** e-mail transacional de confirmação e lembrete (pós-MVP).
