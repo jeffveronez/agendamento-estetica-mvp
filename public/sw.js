@@ -1,7 +1,7 @@
 /* global caches, clients, fetch, Response, self, URL */
 
 // Cache do app shell. Incremente a versão ao mudar a estratégia ou os ícones.
-const CACHE_NAME = 'lumiere-estetica-v4'
+const CACHE_NAME = 'lumiere-estetica-v5'
 const APP_SHELL = [
   '/',
   '/manifest.webmanifest',

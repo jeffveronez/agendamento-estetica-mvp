@@ -2,9 +2,9 @@
 
 > Documentação viva do projeto. Atualize este arquivo a cada mudança relevante de escopo, regra de negócio ou arquitetura.
 
-**Última atualização:** 02/12/2026
-**Versão:** 0.6.0 — autenticação e login do dono
-**Status:** landing, reserva, painel e PWA validados; login por e-mail/senha, sessão e logout implementados. Teste de escrita real com sessão staff e demais automações do painel ainda pendentes.
+**Última atualização:** 03/12/2026
+**Versão:** 0.7.0 — navegação de data e visão semanal
+**Status:** landing, reserva, login, painel e PWA validados; navegação por dia e faixa semanal implementadas. Teste de escrita real com sessão staff e demais automações do painel ainda pendentes.
 
 ---
 
@@ -36,7 +36,7 @@ Criar um mini app SaaS de agendamento online para uma clínica de estética, no 
 - PWA instalável no celular e no desktop, com cache do app shell e funcionamento offline básico.
 - Catálogo de serviços com duração e preço.
 - Fluxo de agendamento do cliente implementado na seção `#agendar` (serviço → data → horário → dados → confirmação).
-- Painel do dono com agenda por data, resumo do dia e alteração de status (base implementada em modo demonstração e via RLS).
+- Painel do dono com agenda por data, navegação diária, visão semanal, resumo do dia e alteração de status (base implementada em modo demonstração e via RLS).
 - Regras de disponibilidade e bloqueio de horários concorrentes.
 - Login do dono com e-mail/senha via Supabase Auth, sessão persistente e logout.
 - Autenticação de clientes ainda pendente.
@@ -109,6 +109,7 @@ O projeto usa **JavaScript (JSX)** nesta fase. A camada de acesso ao Supabase fi
     │   │   ├── AppointmentCard.jsx     # linha da agenda + ações de status
     │   │   ├── MetricCard.jsx
     │   │   ├── StatusBadge.jsx
+    │   │   ├── WeekStrip.jsx           # faixa Seg–Dom + indicadores
     │   │   └── statusMeta.js
     │   ├── Logo.jsx
     │   ├── Header.jsx         # navegação fixa + menu mobile
@@ -289,6 +290,8 @@ O fluxo está implementado na seção `#agendar` da landing, em `src/components/
 
 - `listActiveServices()`: serviços ativos, ordenados por nome.
 - `getOccupiedSlots(date)`: intervalos ocupados da data, ignorando cancelados.
+- `listAppointmentsByDateRange(startDate, endDate)`: agenda do período com serviço e cliente; usada pelo painel para carregar a semana em uma consulta. `listAppointmentsByDate(date)` delega para o mesmo intervalo de um dia.
+- `updateAppointmentStatus(id, status)`: altera o status pelo painel, com RLS de staff.
 - `createAppointment({ serviceId, appointmentDate, startTime, customerName, customerPhone, notes })`: valida serviço, janela, funcionamento, antecedência e conflito; cria `pending`.
 - Códigos de erro previstos: `VALIDATION_ERROR`, `INVALID_DATE`, `INVALID_TIME`, `DATE_OUT_OF_RANGE`, `MIN_ADVANCE`, `CLOSED_DAY`, `OUTSIDE_BUSINESS_HOURS`, `SERVICE_NOT_FOUND`, `SLOT_CONFLICT`, `PERMISSION_DENIED` e `DATABASE_ERROR`.
 - **Modo demonstração:** sem Supabase configurado, usa serviços e agendamentos em memória. O seed fica no próximo dia útil (10:00 confirmado; 11:30 cancelado) e `resetMockAppointments()` restaura o estado. Nenhuma exceção é lançada por falta de credenciais.
@@ -299,9 +302,12 @@ O painel base está disponível em **`#/painel`** (link “Painel do dono” no 
 
 **Implementado:**
 
-- **Seleção de data:** input nativo com atalhos “Hoje” e “Dia de exemplo” (este último apenas no modo demonstração). A data padrão é hoje no modo real e o próximo dia útil no modo demonstração.
+- **Seleção de data:** input nativo, setas “Dia anterior”/“Próximo dia” e atalhos “Hoje” e “Dia de exemplo” (este último apenas no modo demonstração). A data padrão é hoje no modo real e o próximo dia útil no modo demonstração.
+- **Visão semanal:** faixa Seg–Dom da semana da data selecionada, com intervalo `dd/mm – dd/mm`. Destaca o dia selecionado (esmeralda), o dia atual (contorno dourado) e mostra um ponto nos dias com agendamentos ativos. Clicar em qualquer dia troca a data imediatamente.
+- **Carregamento por semana:** `listAppointmentsByDateRange(weekStart, weekEnd)` busca a semana em uma consulta. Ao navegar entre dias da semana já carregada, lista, total, confirmados e receita são derivados no cliente sem novo request; ao cruzar a semana, os dados são recarregados.
+- **Indicador semanal:** o ponto considera agendamentos `pending`, `confirmed` ou `completed`; cancelados e no-show não acendem o marcador (mas continuam na lista do dia).
 - **Resumo do dia:** três indicadores — total de agendamentos (todos os status), confirmados e receita estimada.
-  - Receita estimada soma os serviços com status `pending`, `confirmed` ou `completed`; `cancelled` e `no_show` ficam fora.
+  - Receita estimada soma os serviços com status `pending`, `confirmed` ou `completed`; `cancelled` e `no_show` ficam fora. Tudo é recalculado ao trocar de dia ou de status.
 - **Lista do dia:** horário de início/fim, cliente, telefone, serviço, duração, preço, observações e badge de status.
 - **Gestão de status:** ações contextuais:
   - `pending` → **Confirmar** (`confirmed`) ou **Cancelar** (`cancelled`);
@@ -312,8 +318,9 @@ O painel base está disponível em **`#/painel`** (link “Painel do dono” no 
 - **Demonstração:** o seed do próximo dia útil aparece com 10:00 confirmado e 11:30 cancelado. Reservas feitas no fluxo do cliente nesta mesma sessão entram na agenda; alterações de status são simuladas.
 - **Acesso real:** o painel é protegido por login. A leitura/escrita em `appointments` passa pela RLS de staff, e a sessão do Supabase Auth é recuperada ao carregar o app. Sem sessão, o usuário é levado a `#/login`; sem papel `owner`/`staff`, o acesso é negado.
 - **Logout:** botão visível “Sair” no header do painel (ícone no mobile), com loading e erro amigável.
-- **Responsividade:** cards de métricas em coluna no mobile e três colunas a partir de `sm`; agenda em cards empilhados, sem overflow em 320, 390 e 1440 px.
+- **Responsividade:** cards de métricas em coluna no mobile e três colunas a partir de `sm`; faixa semanal em 7 colunas (30 px por dia em 320 px), setas de 40 px e agenda em cards empilhados, sem overflow em 320, 390 e 1440 px.
 - **Navegação:** rota por hash (`#/painel`) com link de volta ao site; funciona offline no modo demonstração e não exige rewrite no hosting.
+- **Atualização:** o botão “Atualizar” recarrega a semana; alterações de status refletem na lista, no resumo e no ponto da faixa semanal.
 
 **Ainda pendente:** recuperação de senha, agenda semanal, criação manual de agendamento, CRUD de serviços, bloqueios, lista de clientes, no-show e relatórios. O schema é single-clinic; o acesso de staff é global nesta fase, não por `clinic_id`.
 
@@ -378,8 +385,8 @@ cp .env.example .env.local
 - **Componentes:** navegação fixa com menu mobile, hero com prévia de agendamento, catálogo de serviços, passo a passo, apresentação da clínica, CTA e rodapé.
 - **Agendamento:** seção com stepper (Serviço → Data e horário → Seus dados), cards de serviço, date picker, grade de slots, formulário, resumo lateral e confirmação. Estados de loading, vazio, erro e sucesso são visuais e acessíveis.
 - **Login:** rota `#/login` com card em duas colunas no desktop, painel esmeralda decorativo, formulário acessível, mostrar/ocultar senha, loading, erros e acesso de demonstração em um clique.
-- **Painel do dono:** rota `#/painel` com header próprio (incluindo Sair), resumo em cards, filtro por data, lista de agendamentos e ações de status com loading/sucesso/erro. Link “Painel do dono” no rodapé da landing aponta para o login.
-- **Responsividade:** layout de 1 coluna no mobile, 2–4 colunas a partir de `sm`/`lg`/`xl`. Landing, agendamento, login e painel sem overflow horizontal em 320, 390 e 1440 px (ajustes com `min-w-0`). No mobile, o resumo do agendamento precede o formulário, os headers usam ações compactas e o logo do painel oculta o subtítulo abaixo de 360 px.
+- **Painel do dono:** rota `#/painel` com header próprio (incluindo Sair), resumo em cards, filtro por data com setas, faixa semanal Seg–Dom, lista de agendamentos e ações de status com loading/sucesso/erro. Link “Painel do dono” no rodapé da landing aponta para o login.
+- **Responsividade:** layout de 1 coluna no mobile, 2–4 colunas a partir de `sm`/`lg`/`xl`. Landing, agendamento, login e painel sem overflow horizontal em 320, 390 e 1440 px (ajustes com `min-w-0`). No mobile, o resumo do agendamento precede o formulário, a semana cabe em 7 colunas, os headers usam ações compactas e o logo do painel oculta o subtítulo abaixo de 360 px.
 - **PWA:** manifesto, ícones any/maskable, meta tags mobile/desktop e service worker de produção; a landing pode ser instalada e aberta offline após a primeira visita.
 - **Acessibilidade:** HTML semântico, `aria-label` em ícones e controles, foco visível, contraste adequado e menu com `aria-expanded`.
 - **Estado atual:** a landing mantém a identidade validada e o fluxo `#agendar` está funcional. Os cards estáticos de serviço continuam ilustrativos; o fluxo busca os serviços ativos da camada de dados (Supabase ou mock).
@@ -399,16 +406,29 @@ cp .env.example .env.local
   - requisições cross-origin e rotas `/rest/`, `/auth/` e `/storage/` não são interceptadas nem cacheadas;
   - no `activate`, versões antigas do cache são removidas.
 - **Registro:** `src/lib/registerServiceWorker.js`, chamado em `main.jsx`, registra apenas em produção (`import.meta.env.PROD`). O modo dev com HMR não recebe service worker; falhas de registro são silenciosas.
-- **Versão do cache:** `lumiere-estetica-v4`. Incremente ao mudar a estratégia de cache, os ícones ou o shell.
+- **Versão do cache:** `lumiere-estetica-v5`. Incremente ao mudar a estratégia de cache, os ícones ou o shell.
 - **Instalação:** no Android/Chrome, menu → “Instalar app”; no desktop Chrome/Edge, ícone de instalação na barra de endereços; no iPhone/iPad, Safari → Compartilhar → “Adicionar à Tela de Início”. Requer HTTPS (ou `localhost`).
 - **Offline:** depois da primeira visita, landing, agendamento, login, painel e assets ficam disponíveis. Em modo demonstração é possível autenticar com um clique e usar o painel offline; fontes do Google e APIs do Supabase continuam dependendo de rede.
 - **Atalhos:** o manifesto oferece “Agendar horário” (`/#agendar`) e “Painel do dono” (`/#/painel`).
 - **Limites desta etapa:** sem push notifications, background sync ou aviso de nova versão; deployments devem ser na raiz do domínio (paths absolutos).
-- **Validação:** Chrome reportou `installabilityErrors: []`; manifest e ícones responderam 200; service worker ativado com cache v4; reload offline serviu login e, após o acesso de demonstração, o painel com o bundle em cache.
+- **Validação:** Chrome reportou `installabilityErrors: []`; manifest e ícones responderam 200; service worker ativado com cache v5; reload offline serviu login e o painel com a faixa semanal a partir do cache.
 
 ---
 
 ## 8. Histórico inicial
+
+### 2026-12-03 — v0.7.0 (navegação de data e visão semanal)
+
+- Adicionada faixa semanal Seg–Dom com destaque do dia selecionado, do dia atual e ponto em dias com agendamentos ativos.
+- Adicionados botões “Dia anterior”/“Próximo dia” ao lado do seletor de data; “Hoje” continua disponível como atalho.
+- Criado `WeekStrip` e helpers `getWeekStart`, `getWeekDates` e `formatWeekRange`.
+- Adicionado `listAppointmentsByDateRange` à camada de dados; o painel carrega a semana em uma consulta e deriva o dia selecionado no cliente, tornando a troca de dia instantânea.
+- Navegação por setas cruza semanas e recarrega o período; “Hoje” retorna à semana atual.
+- Status e receita são recalculados imediatamente após trocar o dia ou cancelar/concluir um atendimento; o ponto semanal também é atualizado.
+- Validado no modo demonstração: datas com múltiplos agendamentos, indicadores, setas, Hoje, cancelamento e recarga de semana.
+- Validado em 320, 390 e 1440 px sem overflow; faixa semanal com sete colunas e legenda responsiva.
+- PWA atualizado para cache v5 e validado offline com a faixa semanal; `installabilityErrors: []`.
+- Documentação e versão atualizadas para 0.7.0.
 
 ### 2026-12-02 — v0.6.0 (autenticação e login do dono)
 
@@ -497,7 +517,7 @@ cp .env.example .env.local
 7. **Deploy:** Vercel/Netlify com as variáveis configuradas no painel do provedor.
 8. **Notificações:** e-mail transacional de confirmação e lembrete (pós-MVP).
 9. **PWA avançado:** screenshots para instalação mais rica e push notifications (pós-MVP).
-10. **Performance:** avaliar code-splitting do bundle em modo Supabase (build atual ~552 kB minificado, ~152 kB gzip) para reduzir o tempo de primeira carga.
+10. **Performance:** avaliar code-splitting do bundle em modo Supabase (build atual ~557 kB minificado, ~153 kB gzip) para reduzir o tempo de primeira carga.
 
 ---
 

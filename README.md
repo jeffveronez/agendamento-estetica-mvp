@@ -53,7 +53,8 @@ O schema é **single-clinic** nesta fase e inclui:
 - `listActiveServices()`
 - `getOccupiedSlots(appointmentDate)`
 - `createAppointment({ serviceId, appointmentDate, startTime, customerName, customerPhone, notes })`
-- `listAppointmentsByDate(appointmentDate)` — agenda do painel
+- `listAppointmentsByDateRange(startDate, endDate)` — agenda do painel por período
+- `listAppointmentsByDate(appointmentDate)` — atalho para um único dia
 - `updateAppointmentStatus(appointmentId, status)` — `confirmed`, `completed` ou `cancelled`
 
 Todas retornam `{ data, error }` e não lançam exceção. Sem Supabase configurado, a lib usa estado em memória (próximo dia útil, 10:00 confirmado e 11:30 cancelado); `resetMockAppointments()` restaura o seed.
@@ -82,7 +83,8 @@ Acesse **`#/login`** pelo link “Painel do dono” no rodapé. O painel em **`#
 ## Painel do dono
 
 - **Resumo:** total de agendamentos do dia, confirmados e receita estimada (pendentes + confirmados + concluídos; cancelados e no-show ficam fora).
-- **Agenda por data:** seletor de data e lista com horário, cliente, telefone, serviço, duração, preço, observações e status.
+- **Agenda por data:** seletor com setas “Dia anterior/Próximo dia”, atalho “Hoje” e lista com horário, cliente, telefone, serviço, duração, preço, observações e status.
+- **Visão semanal:** faixa Seg–Dom com dia selecionado, dia atual e ponto nos dias com agendamentos ativos. A semana é carregada em uma única consulta e a troca de dia dentro dela é instantânea; ao cruzar a semana, os dados são recarregados.
 - **Status:** confirmar, concluir ou cancelar conforme o estado atual, com spinner, bloqueio de duplo clique, mensagem de sucesso e erro amigável.
 - **Modo demonstração:** data inicial no próximo dia útil, com os agendamentos de exemplo; novas reservas da sessão aparecem na agenda.
 - **Supabase real:** leitura/escrita protegidas por RLS de staff. Sem sessão autenticada, o painel mostra “Acesso restrito” e não carrega dados. A tela de login ainda é pendente.
@@ -92,7 +94,7 @@ Acesse **`#/login`** pelo link “Painel do dono” no rodapé. O painel em **`#
 O app é instalável e funciona offline após a primeira visita:
 
 - `public/manifest.webmanifest` — nome, escopo, `display: standalone`, cores, ícones any/maskable e atalhos para Agendar e Painel.
-- `public/sw.js` — cache `lumiere-estetica-v4` com pré-cache do shell e dos assets com hash, network-first para navegação, cache-first para estáticos e fallback offline.
+- `public/sw.js` — cache `lumiere-estetica-v5` com pré-cache do shell e dos assets com hash, network-first para navegação, cache-first para estáticos e fallback offline.
 - `public/icons/` — ícones 192, 512, maskable e apple-touch-icon.
 - `src/lib/registerServiceWorker.js` — registra o service worker **somente em produção** (`npm run build`/`preview`); o dev com HMR não é afetado.
 
@@ -102,7 +104,7 @@ Como instalar:
 - **Desktop Chrome/Edge:** ícone de instalação na barra de endereços ou menu → “Instalar Lumière”.
 - **iPhone/iPad:** Safari → Compartilhar → “Adicionar à Tela de Início”.
 
-Requisitos: HTTPS em produção (ou `localhost`) e deploy na raiz do domínio. No modo offline, landing, agendamento, login demo e painel em demonstração funcionam; fontes externas e chamadas ao Supabase real continuam dependendo de rede.
+Requisitos: HTTPS em produção (ou `localhost`) e deploy na raiz do domínio. No modo offline, landing, agendamento, login demo e painel semanal em demonstração funcionam; fontes externas e chamadas ao Supabase real continuam dependendo de rede.
 
 ## Variáveis de ambiente
 
@@ -127,7 +129,7 @@ public/
 src/
 ├── components/
 │   ├── booking/        # fluxo de agendamento em 3 etapas
-│   ├── dashboard/      # cards, status e métricas do painel
+│   ├── dashboard/      # cards, status, métricas e faixa semanal
 │   └── ...             # Header, Hero, Services, HowItWorks, About, CTA, Footer
 ├── context/            # AuthProvider e AuthContext
 ├── hooks/              # useAuth

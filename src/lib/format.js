@@ -11,6 +11,12 @@ const longDateFormatter = new Intl.DateTimeFormat('pt-BR', {
   timeZone: 'UTC',
 })
 
+const shortDateFormatter = new Intl.DateTimeFormat('pt-BR', {
+  day: '2-digit',
+  month: '2-digit',
+  timeZone: 'UTC',
+})
+
 /**
  * Formata um valor monetário em BRL. Aceita number ou string numérica vinda
  * do Postgres (numeric).
@@ -42,4 +48,20 @@ export function formatDateLong(dateIso) {
 export function formatDuration(minutes) {
   const value = Number(minutes)
   return Number.isFinite(value) ? `${value} min` : '—'
+}
+
+/**
+ * Intervalo compacto da semana, por exemplo "01/12 – 07/12".
+ */
+export function formatWeekRange(startIso, endIso) {
+  if (!startIso || !endIso) return ''
+
+  const start = new Date(`${startIso}T12:00:00.000Z`)
+  const end = new Date(`${endIso}T12:00:00.000Z`)
+
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
+    return ''
+  }
+
+  return `${shortDateFormatter.format(start)} – ${shortDateFormatter.format(end)}`
 }

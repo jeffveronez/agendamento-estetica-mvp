@@ -43,6 +43,31 @@ export function getWeekday(dateIso) {
   return new Date(`${dateIso}T12:00:00.000Z`).getUTCDay()
 }
 
+/**
+ * Primeiro dia (segunda-feira) da semana da data informada.
+ */
+export function getWeekStart(dateIso) {
+  if (!dateIso) return ''
+
+  const date = new Date(`${dateIso}T12:00:00.000Z`)
+  if (Number.isNaN(date.getTime())) return ''
+
+  const offset = (date.getUTCDay() + 6) % 7
+  date.setUTCDate(date.getUTCDate() - offset)
+
+  return date.toISOString().slice(0, 10)
+}
+
+/**
+ * Os sete dias (segunda a domingo) da semana da data informada.
+ */
+export function getWeekDates(dateIso) {
+  const start = getWeekStart(dateIso)
+  if (!start) return []
+
+  return Array.from({ length: 7 }, (_, index) => addDays(start, index))
+}
+
 export function getBusinessHours(dateIso) {
   if (!dateIso) return null
 

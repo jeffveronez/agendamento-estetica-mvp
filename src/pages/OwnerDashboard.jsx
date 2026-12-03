@@ -5,6 +5,8 @@ import {
   CalendarDays,
   CalendarX2,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Info,
   LoaderCircle,
   Lock,
@@ -16,13 +18,20 @@ import {
 import Logo from '../components/Logo'
 import AppointmentCard from '../components/dashboard/AppointmentCard'
 import MetricCard from '../components/dashboard/MetricCard'
+import WeekStrip from '../components/dashboard/WeekStrip'
 import { STATUS_LABELS } from '../components/dashboard/statusMeta'
 import {
-  listAppointmentsByDate,
+  listAppointmentsByDateRange,
   updateAppointmentStatus,
 } from '../lib/appointments'
-import { getClinicNow, getDefaultBookingDate } from '../lib/booking'
-import { formatDateLong, formatPrice } from '../lib/format'
+import {
+  addDays,
+  getClinicNow,
+  getDefaultBookingDate,
+  getWeekDates,
+  getWeekStart,
+} from '../lib/booking'
+import { formatDateLong, formatPrice, formatWeekRange } from '../lib/format'
 import { isSupabaseConfigured } from '../lib/supabase'
 import { useAuth } from '../hooks/useAuth'
 
@@ -36,7 +45,7 @@ export default function OwnerDashboard() {
   const [date, setDate] = useState(() =>
     isSupabaseConfigured ? getClinicNow().date : getDefaultBookingDate(),
   )
-  const [appointments, setAppointments] = useState([])
+  const [weekAppointments, setWeekAppointments] = useState([])
   const [loadStatus, setLoadStatus] = useState('loading')
   const [loadError, setLoadError] = useState(null)
   const [reloadKey, setReloadKey] = useState(0)
@@ -46,30 +55,34 @@ export default function OwnerDashboard() {
   const [isLoggingOut, setIsLoggingOut] = useState(false)
   const [logoutError, setLogoutError] = useState(null)
 
+  const weekStart = date ? getWeekStart(date) : ''
+  const weekEnd = weekStart ? addDays(weekStart, 6) : ''
+  const weekDays = weekStart ? getWeekDates(weekStart) : []
+
   useEffect(() => {
-    if (!date) return undefined
+    if (!weekStart) return undefined
 
     let cancelled = false
 
-    listAppointmentsByDate(date)
+    listAppointmentsByDateRange(weekStart, weekEnd)
       .then(({ data, error }) => {
         if (cancelled) return
 
         if (error) {
-          setAppointments([])
+          setWeekAppointments([])
           setLoadStatus('error')
           setLoadError(error)
           return
         }
 
-        setAppointments(data)
+        setWeekAppointments(data)
         setLoadStatus('ready')
         setLoadError(null)
       })
       .catch(() => {
         if (cancelled) return
 
-        setAppointments([])
+        setWeekAppointments([])
         setLoadStatus('error')
         setLoadError({
           code: 'NETWORK_ERROR',
@@ -81,14 +94,18 @@ export default function OwnerDashboard() {
     return () => {
       cancelled = true
     }
-  }, [date, reloadKey])
+  }, [weekStart, weekEnd, reloadKey])
+
+  const selectedAppointments = weekAppointments
+    .filter((appointment) => appointment.appointment_date === date)
+    .sort((a, b) => a.start_time.localeCompare(b.start_time))
 
   const isReady = loadStatus === 'ready'
-  const totalCount = appointments.length
-  const confirmedCount = appointments.filter(
+  const totalCount = selectedAppointments.length
+  const confirmedCount = selectedAppointments.filter(
     (appointment) => appointment.status === 'confirmed',
   ).length
-  const estimatedRevenue = appointments
+  const estimatedRevenue = selectedAppointments
     .filter((appointment) => REVENUE_STATUSES.includes(appointment.status))
     .reduce(
       (total, appointment) =>
@@ -97,20 +114,38 @@ export default function OwnerDashboard() {
     )
 
   function selectDate(nextDate) {
-    if (nextDate === date) return
+    if (nextDate === date || isBusy) return
+
+    const currentWeek = date ? getWeekStart(date) : ''
+    const nextWeek = nextDate ? getWeekStart(nextDate) : ''
 
     setDate(nextDate)
     setFeedback(null)
     setUpdatingId(null)
     setUpdatingStatus(null)
     setLoadError(null)
-    setAppointments([])
 
-    if (nextDate) {
-      setLoadStatus('loading')
-    } else {
+    if (!nextDate) {
+      setWeekAppointments([])
       setLoadStatus('idle')
+      return
     }
+
+    if (nextWeek !== currentWeek) {
+      setWeekAppointments([])
+      setLoadStatus('loading')
+      return
+    }
+
+    if (loadStatus === 'error') {
+      setLoadStatus('loading')
+      setReloadKey((key) => key + 1)
+    }
+  }
+
+  function moveDay(offset) {
+    if (isBusy) return
+    selectDate(addDays(date || today, offset))
   }
 
   function retry() {
@@ -168,7 +203,7 @@ export default function OwnerDashboard() {
 
       const appliedStatus = data?.status ?? nextStatus
 
-      setAppointments((current) =>
+      setWeekAppointments((current) =>
         current.map((appointment) =>
           appointment.id === appointmentId
             ? { ...appointment, status: appliedStatus }
@@ -293,65 +328,114 @@ export default function OwnerDashboard() {
         )}
 
         <section className="mt-8 rounded-2xl border border-sand/80 bg-ivory p-4 sm:p-5">
-          <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-            <div className="w-full max-w-xs">
-              <label
-                htmlFor="dashboard-date"
-                className="text-xs font-medium tracking-[0.12em] text-muted uppercase"
-              >
-                Data da agenda
-              </label>
-              <input
-                id="dashboard-date"
-                type="date"
-                value={date}
-                onChange={(event) => selectDate(event.target.value)}
-                disabled={isBusy}
-                className="mt-2 min-h-12 w-full rounded-xl border border-sand bg-white px-4 py-3 text-sm text-ink [color-scheme:light] focus:border-emerald-mid focus:ring-2 focus:ring-emerald-soft focus:outline-none disabled:opacity-60"
-              />
-              <p className="mt-2 text-xs text-muted">
-                {date ? formatDateLong(date) : 'Escolha uma data.'}
-              </p>
-            </div>
+          <div className="flex flex-col gap-5">
+            <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+              <div className="w-full max-w-sm">
+                <label
+                  htmlFor="dashboard-date"
+                  className="text-xs font-medium tracking-[0.12em] text-muted uppercase"
+                >
+                  Data da agenda
+                </label>
 
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={() => selectDate(today)}
-                disabled={isBusy || date === today || loadStatus === 'loading'}
-                className="inline-flex items-center justify-center rounded-full border border-sand bg-white px-4 py-2 text-xs font-medium text-ink transition-colors hover:bg-cream disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                Hoje
-              </button>
+                <div className="mt-2 flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => moveDay(-1)}
+                    disabled={isBusy}
+                    aria-label="Dia anterior"
+                    title="Dia anterior"
+                    className="inline-flex size-10 shrink-0 items-center justify-center rounded-full border border-sand bg-white text-ink transition-colors hover:border-emerald-mid/30 hover:bg-emerald-soft/30 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <ChevronLeft className="size-4" aria-hidden="true" />
+                  </button>
 
-              {!isSupabaseConfigured && date !== demoDate && (
+                  <input
+                    id="dashboard-date"
+                    type="date"
+                    value={date}
+                    onChange={(event) => selectDate(event.target.value)}
+                    disabled={isBusy}
+                    className="min-h-12 min-w-0 flex-1 rounded-xl border border-sand bg-white px-4 py-3 text-sm text-ink [color-scheme:light] focus:border-emerald-mid focus:ring-2 focus:ring-emerald-soft focus:outline-none disabled:opacity-60"
+                  />
+
+                  <button
+                    type="button"
+                    onClick={() => moveDay(1)}
+                    disabled={isBusy}
+                    aria-label="Próximo dia"
+                    title="Próximo dia"
+                    className="inline-flex size-10 shrink-0 items-center justify-center rounded-full border border-sand bg-white text-ink transition-colors hover:border-emerald-mid/30 hover:bg-emerald-soft/30 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <ChevronRight className="size-4" aria-hidden="true" />
+                  </button>
+                </div>
+
+                <p className="mt-2 text-xs text-muted">
+                  {date ? formatDateLong(date) : 'Escolha uma data.'}
+                </p>
+              </div>
+
+              <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
-                  onClick={() => selectDate(demoDate)}
-                  disabled={isBusy}
-                  className="inline-flex items-center justify-center rounded-full border border-gold/40 bg-gold-soft/40 px-4 py-2 text-xs font-medium text-emerald-deep transition-colors hover:bg-gold-soft/70 disabled:cursor-not-allowed disabled:opacity-50"
+                  onClick={() => selectDate(today)}
+                  disabled={isBusy || date === today}
+                  className="inline-flex items-center justify-center rounded-full border border-sand bg-white px-4 py-2 text-xs font-medium text-ink transition-colors hover:bg-cream disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  Ver dia de exemplo
+                  Hoje
                 </button>
-              )}
 
-              <button
-                type="button"
-                onClick={retry}
-                disabled={!date || isBusy || loadStatus === 'loading'}
-                className="inline-flex items-center justify-center gap-1.5 rounded-full bg-emerald-deep px-4 py-2 text-xs font-medium text-ivory transition-colors hover:bg-emerald-mid disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {loadStatus === 'loading' ? (
-                  <LoaderCircle
-                    className="size-3.5 animate-spin"
-                    aria-hidden="true"
-                  />
-                ) : (
-                  <RefreshCw className="size-3.5" aria-hidden="true" />
+                {!isSupabaseConfigured && date !== demoDate && (
+                  <button
+                    type="button"
+                    onClick={() => selectDate(demoDate)}
+                    disabled={isBusy}
+                    className="inline-flex items-center justify-center rounded-full border border-gold/40 bg-gold-soft/40 px-4 py-2 text-xs font-medium text-emerald-deep transition-colors hover:bg-gold-soft/70 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    Ver dia de exemplo
+                  </button>
                 )}
-                Atualizar
-              </button>
+
+                <button
+                  type="button"
+                  onClick={retry}
+                  disabled={!date || isBusy || loadStatus === 'loading'}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-full bg-emerald-deep px-4 py-2 text-xs font-medium text-ivory transition-colors hover:bg-emerald-mid disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {loadStatus === 'loading' ? (
+                    <LoaderCircle
+                      className="size-3.5 animate-spin"
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <RefreshCw className="size-3.5" aria-hidden="true" />
+                  )}
+                  Atualizar
+                </button>
+              </div>
             </div>
+
+            {weekDays.length > 0 && (
+              <div className="border-t border-sand/70 pt-4">
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-[0.65rem] font-medium tracking-[0.16em] text-muted uppercase">
+                    Semana
+                  </p>
+                  <span className="text-[0.7rem] text-muted">
+                    {formatWeekRange(weekStart, weekEnd)}
+                  </span>
+                </div>
+                <WeekStrip
+                  dates={weekDays}
+                  selectedDate={date}
+                  today={today}
+                  appointments={weekAppointments}
+                  onSelect={selectDate}
+                  disabled={isBusy}
+                />
+              </div>
+            )}
           </div>
         </section>
 
@@ -436,9 +520,8 @@ export default function OwnerDashboard() {
                     </p>
                     {permissionError && (
                       <p className="mt-2 text-xs leading-relaxed text-red-700/80">
-                        O painel exige uma sessão autenticada de owner/staff. O
-                        login do dono será implementado na próxima etapa; sem
-                        Supabase configurado, use o modo demonstração.
+                        O painel exige uma sessão autenticada de owner/staff.
+                        Saia e entre novamente com uma conta autorizada.
                       </p>
                     )}
                   </div>
@@ -454,7 +537,7 @@ export default function OwnerDashboard() {
               </div>
             )}
 
-            {loadStatus === 'ready' && appointments.length === 0 && (
+            {loadStatus === 'ready' && selectedAppointments.length === 0 && (
               <div className="rounded-2xl border border-sand bg-cream/70 px-5 py-10 text-center">
                 <span className="mx-auto flex size-12 items-center justify-center rounded-full bg-emerald-soft text-emerald-deep">
                   <CalendarX2
@@ -482,9 +565,9 @@ export default function OwnerDashboard() {
               </div>
             )}
 
-            {loadStatus === 'ready' && appointments.length > 0 && (
+            {loadStatus === 'ready' && selectedAppointments.length > 0 && (
               <div className="space-y-3">
-                {appointments.map((appointment) => (
+                {selectedAppointments.map((appointment) => (
                   <AppointmentCard
                     key={appointment.id}
                     appointment={appointment}

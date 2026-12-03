@@ -378,23 +378,31 @@ export async function listActiveServices() {
 }
 
 /**
- * Lista os agendamentos de uma data com os dados do serviço, para o painel.
+ * Lista os agendamentos de um período (inclusive) com os dados do serviço.
  * Requer staff autenticado no modo Supabase (RLS); no modo demonstração lê o
  * estado em memória, incluindo reservas criadas nesta sessão.
  *
  * Retorna { data: AppointmentWithService[], error }.
  */
-export async function listAppointmentsByDate(appointmentDate) {
-  if (!isValidDate(appointmentDate)) {
+export async function listAppointmentsByDateRange(startDate, endDate) {
+  if (
+    !isValidDate(startDate) ||
+    !isValidDate(endDate) ||
+    startDate > endDate
+  ) {
     return listErrorResult(
       'INVALID_DATE',
-      'Informe uma data válida no formato AAAA-MM-DD.',
+      'Informe um período de datas válido no formato AAAA-MM-DD.',
     )
   }
 
   if (!supabase) {
     const rows = mockAppointments
-      .filter((appointment) => appointment.appointment_date === appointmentDate)
+      .filter(
+        (appointment) =>
+          appointment.appointment_date >= startDate &&
+          appointment.appointment_date <= endDate,
+      )
       .map((appointment) => {
         const service = MOCK_SERVICES.find(
           (mockService) => mockService.id === appointment.service_id,
@@ -405,7 +413,11 @@ export async function listAppointmentsByDate(appointmentDate) {
           service: service ? { ...service } : null,
         }
       })
-      .sort((a, b) => a.start_time.localeCompare(b.start_time))
+      .sort(
+        (a, b) =>
+          a.appointment_date.localeCompare(b.appointment_date) ||
+          a.start_time.localeCompare(b.start_time),
+      )
 
     return { data: rows, error: null }
   }
@@ -415,13 +427,15 @@ export async function listAppointmentsByDate(appointmentDate) {
     .select(
       'id, appointment_date, start_time, end_time, customer_name, customer_phone, notes, status, service_id, services(id, name, duration_minutes, price)',
     )
-    .eq('appointment_date', appointmentDate)
+    .gte('appointment_date', startDate)
+    .lte('appointment_date', endDate)
+    .order('appointment_date', { ascending: true })
     .order('start_time', { ascending: true })
 
   if (error) {
     const mapped = mapOwnerError(
       error,
-      'Não foi possível carregar a agenda do dia.',
+      'Não foi possível carregar a agenda do período.',
     )
     return listErrorResult(mapped.code, mapped.message)
   }
@@ -430,6 +444,17 @@ export async function listAppointmentsByDate(appointmentDate) {
     data: (data ?? []).map(normalizeAppointmentRow),
     error: null,
   }
+}
+
+/**
+ * Lista os agendamentos de uma data com os dados do serviço, para o painel.
+ * Requer staff autenticado no modo Supabase (RLS); no modo demonstração lê o
+ * estado em memória, incluindo reservas criadas nesta sessão.
+ *
+ * Retorna { data: AppointmentWithService[], error }.
+ */
+export async function listAppointmentsByDate(appointmentDate) {
+  return listAppointmentsByDateRange(appointmentDate, appointmentDate)
 }
 
 /**
