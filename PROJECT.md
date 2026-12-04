@@ -3,8 +3,8 @@
 > Documentação viva do projeto. Atualize este arquivo a cada mudança relevante de escopo, regra de negócio ou arquitetura.
 
 **Última atualização:** 03/12/2026
-**Versão:** 0.8.0 — gestão de bloqueios horários
-**Status:** landing, reserva, login, painel e PWA validados; bloqueios de horário implementados no painel e integrados a `busy_slots`. Aplicação do schema no Supabase real e teste de escrita com sessão staff ainda pendentes.
+**Versão:** 0.9.0 — autenticação consolidada e credenciais de teste
+**Status:** landing, reserva, painel e PWA validados; autenticação centralizada no AuthContext, com guarda de rota e logout automático de papéis inválidos. Aplicação do schema no Supabase real e teste com uma conta staff real ainda pendentes.
 
 ---
 
@@ -38,7 +38,7 @@ Criar um mini app SaaS de agendamento online para uma clínica de estética, no 
 - Fluxo de agendamento do cliente implementado na seção `#agendar` (serviço → data → horário → dados → confirmação).
 - Painel do dono com agenda por data, navegação diária, visão semanal, resumo do dia, alteração de status e gestão de bloqueios horários (base implementada em modo demonstração e via RLS).
 - Regras de disponibilidade e bloqueio de horários concorrentes.
-- Login do dono com e-mail/senha via Supabase Auth, sessão persistente e logout.
+- Login do dono com e-mail/senha via Supabase Auth, sessão persistente, logout, guarda de rota e credenciais de teste controladas por ambiente.
 - Autenticação de clientes ainda pendente.
 
 **Fora do MVP:**
@@ -113,6 +113,8 @@ O projeto usa **JavaScript (JSX)** nesta fase. A camada de acesso ao Supabase fi
     │   │   ├── StatusBadge.jsx
     │   │   ├── WeekStrip.jsx           # faixa Seg–Dom + indicadores
     │   │   └── statusMeta.js
+    │   ├── AuthLoadingScreen.jsx
+    │   ├── StaffRoute.jsx     # guarda de #/painel
     │   ├── Logo.jsx
     │   ├── Header.jsx         # navegação fixa + menu mobile
     │   ├── Hero.jsx           # apresentação + prévia de agendamento
@@ -123,11 +125,11 @@ O projeto usa **JavaScript (JSX)** nesta fase. A camada de acesso ao Supabase fi
     │   └── Footer.jsx         # contato, horários e status da integração
     ├── pages/
     │   ├── Home.jsx
-    │   ├── OwnerLogin.jsx      # rota #/login
+    │   ├── Login.jsx           # rota #/login
     │   └── OwnerDashboard.jsx  # rota #/painel
     ├── context/
-    │   ├── authContext.js      # createContext
-    │   └── AuthProvider.jsx    # sessão + login/logout
+    │   ├── authContext.js      # context + helpers puros
+    │   └── AuthContext.jsx     # AuthProvider + sessão
     ├── hooks/
     │   └── useAuth.js
     └── lib/
@@ -351,33 +353,38 @@ O painel base está disponível em **`#/painel`** (link “Painel do dono” no 
 - **Atualização:** o botão “Atualizar” recarrega a semana (agenda + bloqueios); alterações de status refletem na lista, no resumo e no ponto da faixa semanal. Bloqueios não entram nos cards de métricas nem no ponto semanal.
 - **Bloqueios sem schema:** se a consulta a `schedule_blocks` falhar (ex.: schema antigo), a agenda continua carregando e exibe um aviso com a mensagem `SCHEMA_NOT_READY`.
 
-**Ainda pendente:** recuperação de senha, agenda semanal, criação manual de agendamento, CRUD de serviços, bloqueios, lista de clientes, no-show e relatórios. O schema é single-clinic; o acesso de staff é global nesta fase, não por `clinic_id`.
+**Ainda pendente:** recuperação de senha, criação manual de agendamento, CRUD de serviços, lista de clientes, no-show e relatórios. O schema é single-clinic; o acesso de staff é global nesta fase, não por `clinic_id`.
 
 ### 4.6 Autenticação e login
 
-- **Contexto:** `AuthProvider` em `src/context/AuthProvider.jsx`, consumido por `useAuth()` em `src/hooks/useAuth.js`. O contexto expõe `user`, `session`, `isLoading`, `isAuthenticated`, `isStaff`, `isDemoMode`, `signIn`, `signInDemo` e `signOut`.
-- **Sessão:** no modo Supabase, o provider hidrata com `supabase.auth.getSession()` e acompanha mudanças com `supabase.auth.onAuthStateChange` (login, logout, refresh/expiração).
-- **Login real:** tela `#/login` com e-mail e senha via `signInWithPassword`, botão de mostrar/ocultar senha, estado de carregamento e erros amigáveis para credenciais inválidas, e-mail não confirmado, excesso de tentativas e falha de rede.
-- **Acesso:** apenas contas com `app_metadata.role` `owner` ou `staff` entram. Uma conta autenticada sem esse papel é bloqueada; se uma sessão não-staff já existir, a tela mostra acesso negado e permite sair.
-- **Rotas:** `#/login` exibe o login; `#/painel` é protegido e redireciona para `#/login` sem sessão; após autenticar, volta ao painel e recarrega a agenda via RLS. `#/login` com sessão staff redireciona ao painel.
-- **Logout:** `signOut()` limpa a sessão do Supabase (ou a demonstração), e o botão “Sair” no header do painel leva de volta ao login.
-- **Modo demonstração:** o login por e-mail/senha continua visível, mas o caminho real exige Supabase. Um botão “Entrar no modo demonstração” cria uma sessão local em `sessionStorage`, com papel owner simulado; ela sobrevive a reload na mesma aba e é apagada no logout.
-- **Segurança:** a senha é enviada diretamente ao Supabase Auth; o app não armazena senha, não registra credenciais em log e nunca usa a chave `service_role`.
-- **Validação real:** login com credenciais inválidas retornou “E-mail ou senha incorretos” sem abrir o painel. O login com uma conta staff válida depende de credenciais reais e fica para o teste de staging.
+- **Contexto centralizado:** `AuthContext.jsx` contém o `AuthProvider`; `authContext.js` contém o `createContext`, os helpers puros e as constantes de teste. O `useAuth()` expõe `user`, `session`, `role`, `isLoading`, `isAuthenticated`, `isOwnerOrStaff`, `isStaff` (alias), `isDemoMode`, `accessNotice`, `clearAccessNotice`, `signIn`, `signInDemo` e `signOut`.
+- **Helpers de validação:** `isAuthenticated(session)` exige `session.user`; `isOwnerOrStaff(user)` lê **exclusivamente** `user.app_metadata.role` e aceita `owner`/`staff`. `user_metadata` não concede acesso.
+- **Sessão:** no modo Supabase, o provider hidrata com `supabase.auth.getSession()` e acompanha `supabase.auth.onAuthStateChange` (login, logout, refresh/expiração).
+- **Papel inválido:** se a sessão existe mas o papel não é `owner`/`staff`, o provider descarta a sessão, executa logout local (mesmo sem rede), define `accessNotice` como **“Acesso restrito à equipe autorizada”** e redireciona a guarda para `#/login`. A mensagem exata é exibida na tela de login.
+- **Guarda de rota:** `StaffRoute` envolve `#/painel`, não renderiza o painel sem sessão + papel exigido e redireciona para `#/login`; enquanto verifica, mostra `AuthLoadingScreen`. `#/login` com sessão staff redireciona ao painel.
+- **Login real:** tela `Login.jsx` com e-mail/senha via `signInWithPassword`, mostrar/ocultar senha, loading e erros para credenciais inválidas, e-mail não confirmado, excesso de tentativas e rede.
+- **Credenciais de teste:** card “Credenciais de teste” com e-mail visível e botão **“Preencher credenciais de teste”**; a senha é preenchida pelo botão, sem ser exibida. Em demonstração, a conta ativa é `demo@lumiere.local`; em ambiente Supabase, o card só aparece se `VITE_TEST_OWNER_EMAIL` e `VITE_TEST_OWNER_PASSWORD` estiverem definidos. Sem eles, a tela informa que as credenciais não estão configuradas.
+- **Fallback local:** botão secundário **“Entrar em modo demonstração local”** cria uma sessão em `sessionStorage` com papel owner simulado, sobrevive ao reload da aba e é apagada no logout.
+- **Modo demonstração:** o formulário também aceita as credenciais de teste locais; credenciais diferentes orientam a usar o card ou o botão de demonstração.
+- **Logout:** `signOut()` limpa a sessão Supabase (com fallback local) ou a demonstração, remove `accessNotice` e o botão “Sair” do painel leva ao login.
+- **Segurança:** a senha é enviada diretamente ao Supabase Auth; o app não armazena senha, não registra credenciais em log e nunca usa `service_role`. As variáveis `VITE_TEST_OWNER_*` são públicas no bundle e devem existir apenas em staging/teste, nunca em produção.
+- **Validação:** credenciais inválidas exibem “E-mail ou senha incorretos” sem abrir o painel. Sessões simuladas com papel `viewer` foram rejeitadas com logout local, aviso exato e remoção da chave do storage; uma sessão simulada `owner` acessou o painel. O teste com uma conta staff real depende de credenciais de staging.
 
 ### 4.7 Segurança e privacidade
 
-- **RLS habilitado** em `services` e `appointments`; grants restringem os verbos por papel.
+- **RLS habilitado** em `services`, `appointments` e `schedule_blocks`; grants restringem os verbos por papel.
 - `anon` lê apenas serviços ativos e a view `busy_slots`. **Não há `SELECT` público em `appointments`** — nome, telefone e observações ficam protegidos.
 - A reserva pública insere somente com `status = 'pending'` e passa pelas validações de data, horário, serviço ativo e antecedência.
 - O `id` da reserva é gerado no navegador para permitir a confirmação sem conceder leitura da tabela. A constraint de exclusão continua impedindo conflitos.
-- Staff é identificado por `app_metadata.role` (`owner`/`staff`). Testado que `user_metadata` não concede acesso.
+- Staff é identificado por `app_metadata.role` (`owner`/`staff`). Testado que `user_metadata` não concede acesso. Papéis inválidos são desconectados automaticamente e recebem “Acesso restrito à equipe autorizada”.
+- `schedule_blocks` não tem acesso público; a view `busy_slots` expõe apenas os intervalos ocupados, sem motivo. Teste local confirmou `permission denied` para `anon` na tabela.
 - A chave `service_role` **nunca** é usada no frontend, nem exposta em variáveis `VITE_*`.
 - Dados pessoais mínimos (LGPD): coletar apenas o necessário, permitir exclusão e não registrar telefone/e-mail em logs.
 - Na ausência de credenciais, `src/lib/appointments.js` usa somente estado em memória e não tenta conexão.
 - Segredos ficam fora do repositório em `.env.local` (ignorado pelo Git).
 - O painel do dono lê e atualiza `appointments` somente via RLS de staff; a chave anon sozinha não permite listar clientes nem alterar status. O teste sem sessão retornou “Acesso restrito” sem dados.
-- A autenticação usa Supabase Auth com e-mail/senha; a sessão é persistida pelo SDK e validada por `onAuthStateChange`. Rotas privadas só renderizam o painel com sessão e papel `owner`/`staff`.
+- A autenticação usa Supabase Auth com e-mail/senha; a sessão é persistida pelo SDK e validada por `getSession`/`onAuthStateChange`. A guarda `StaffRoute` só renderiza o painel com sessão e papel `owner`/`staff`.
+- Credenciais de teste em `VITE_TEST_OWNER_EMAIL`/`VITE_TEST_OWNER_PASSWORD` são embutidas no bundle (variáveis `VITE_*` são públicas). Use somente conta de teste/staging e remova-as de produção.
 - O modo demonstração simula a sessão em `sessionStorage` apenas quando não há Supabase configurado; não cria token nem acessa API.
 - **Pendência:** limitar abuso da reserva pública (rate limit/captcha) antes de produção.
 
@@ -391,8 +398,12 @@ Apenas os **nomes** são documentados aqui. Nenhum valor real deve ser commitado
 | --- | --- | --- |
 | `VITE_SUPABASE_URL` | Pública no bundle | URL do projeto Supabase |
 | `VITE_SUPABASE_ANON_KEY` | Pública no bundle | Chave anon/publishable; acesso protegido por RLS |
+| `VITE_TEST_OWNER_EMAIL` | Pública no bundle | Opcional: e-mail da conta de teste exibida em `#/login` |
+| `VITE_TEST_OWNER_PASSWORD` | Pública no bundle | Opcional: senha da conta de teste; preenche o formulário |
 
 > A chave anon é pública por design, mas ainda assim não deve ser versionada: o ambiente é configurado localmente e na plataforma de deploy. **Nunca** crie uma variável `VITE_SUPABASE_SERVICE_ROLE_KEY` — a service role ignora RLS e só pode existir no servidor.
+>
+> As variáveis `VITE_TEST_OWNER_*` são apenas para demonstração/staging. Qualquer valor `VITE_*` é embutido no JavaScript público; nunca use a senha de uma conta real de produção nesse card.
 
 **Configuração local:**
 
@@ -435,16 +446,28 @@ cp .env.example .env.local
   - requisições cross-origin e rotas `/rest/`, `/auth/` e `/storage/` não são interceptadas nem cacheadas;
   - no `activate`, versões antigas do cache são removidas.
 - **Registro:** `src/lib/registerServiceWorker.js`, chamado em `main.jsx`, registra apenas em produção (`import.meta.env.PROD`). O modo dev com HMR não recebe service worker; falhas de registro são silenciosas.
-- **Versão do cache:** `lumiere-estetica-v6`. Incremente ao mudar a estratégia de cache, os ícones ou o shell.
+- **Versão do cache:** `lumiere-estetica-v7`. Incremente ao mudar a estratégia de cache, os ícones ou o shell.
 - **Instalação:** no Android/Chrome, menu → “Instalar app”; no desktop Chrome/Edge, ícone de instalação na barra de endereços; no iPhone/iPad, Safari → Compartilhar → “Adicionar à Tela de Início”. Requer HTTPS (ou `localhost`).
 - **Offline:** depois da primeira visita, landing, agendamento, login, painel e assets ficam disponíveis. Em modo demonstração é possível autenticar com um clique e usar o painel offline; fontes do Google e APIs do Supabase continuam dependendo de rede.
 - **Atalhos:** o manifesto oferece “Agendar horário” (`/#agendar`) e “Painel do dono” (`/#/painel`).
 - **Limites desta etapa:** sem push notifications, background sync ou aviso de nova versão; deployments devem ser na raiz do domínio (paths absolutos).
-- **Validação:** Chrome reportou `installabilityErrors: []`; manifest e ícones responderam 200; service worker ativado com cache v6; reload offline serviu login, painel semanal, bloqueio seed e criação de bloqueio no modo demonstração a partir do cache.
+- **Validação:** Chrome reportou `installabilityErrors: []`; manifest e ícones responderam 200; service worker ativado com cache v7; reload offline serviu login com card de credenciais, painel semanal, bloqueio seed e criação de bloqueio no modo demonstração a partir do cache.
 
 ---
 
 ## 8. Histórico inicial
+
+### 2026-12-03 — v0.9.0 (autenticação consolidada e credenciais de teste)
+
+- `AuthProvider` e `AuthContext` consolidados em `src/context/AuthContext.jsx`; contexto e helpers puros ficam em `authContext.js`.
+- Adicionados os helpers `isAuthenticated(session)` e `isOwnerOrStaff(user)`, com leitura de `app_metadata.role`.
+- Sessão válida com papel inválido agora executa logout local automático, limpa o storage e exibe **“Acesso restrito à equipe autorizada”**.
+- Criada a guarda `StaffRoute` para `#/painel`, com redirecionamento imediato para `#/login` sem sessão/papel.
+- Tela `#/login` renomeada para `Login.jsx` e recebeu o card “Credenciais de teste” com botão de preenchimento e o fallback secundário “Entrar em modo demonstração local”.
+- Credenciais de teste reais são opcionais via `VITE_TEST_OWNER_EMAIL`/`VITE_TEST_OWNER_PASSWORD`; no demo o card usa `demo@lumiere.local`.
+- Testes com sessões simuladas: papel `viewer` foi desconectado, storage limpo e mensagem exata exibida; papel `owner` acessou o painel.
+- Validado login demo por preenchimento e por um clique, logout, redirecionamento de rota e responsividade em 320/390 px.
+- PWA atualizado para cache v7; documentação e versão 0.9.0.
 
 ### 2026-12-03 — v0.8.0 (gestão de bloqueios horários)
 
@@ -559,7 +582,7 @@ cp .env.example .env.local
 7. **Deploy:** Vercel/Netlify com as variáveis configuradas no painel do provedor.
 8. **Notificações:** e-mail transacional de confirmação e lembrete (pós-MVP).
 9. **PWA avançado:** screenshots para instalação mais rica e push notifications (pós-MVP).
-10. **Performance:** avaliar code-splitting do bundle em modo Supabase (build atual ~557 kB minificado, ~153 kB gzip) para reduzir o tempo de primeira carga.
+10. **Performance:** avaliar code-splitting do bundle em modo Supabase (build atual ~572 kB minificado, ~156 kB gzip) para reduzir o tempo de primeira carga.
 
 ---
 
@@ -574,7 +597,7 @@ npm run build
 npm run preview              # http://localhost:4173 (testa PWA e offline)
 ```
 
-A landing fica em `/`, o agendamento em `/#agendar`, o login do dono em `/#/login` e o painel em `/#/painel`. Sem Supabase configurado, use “Entrar no modo demonstração” na tela de login.
+A landing fica em `/`, o agendamento em `/#agendar`, o login do dono em `/#/login` e o painel em `/#/painel`. Sem Supabase configurado, use o card de credenciais de teste ou “Entrar em modo demonstração local” na tela de login.
 
 Para usar o Supabase real: execute `supabase/schema.sql` no SQL Editor do projeto, preencha `.env.local` e cadastre os serviços iniciais. As reservas de demonstração continuam disponíveis quando as variáveis estão vazias.
 

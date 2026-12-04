@@ -1,12 +1,17 @@
-import { useEffect, useState } from 'react'
-import { AuthContext } from './authContext'
+import { useEffect, useRef, useState } from 'react'
+import {
+  ACCESS_DENIED_MESSAGE,
+  AuthContext,
+  DEMO_EMAIL,
+  isAuthenticated,
+  isOwnerOrStaff,
+} from './authContext'
 import { isSupabaseConfigured, supabase } from '../lib/supabase'
 
 const DEMO_SESSION_KEY = 'lumiere:demo-owner-session'
-const STAFF_ROLES = ['owner', 'staff']
 const DEMO_USER = {
   id: 'demo-owner',
-  email: 'demo@lumiere.local',
+  email: DEMO_EMAIL,
   app_metadata: { role: 'owner' },
   user_metadata: { full_name: 'Dona da clínica' },
 }
@@ -34,6 +39,17 @@ function persistDemoUser(isActive) {
     }
   } catch {
     // sessionStorage indisponível: a sessão de demonstração segue em memória.
+  }
+}
+
+async function discardLocalSupabaseSession() {
+  if (!supabase) return
+
+  try {
+    await supabase.auth.signOut({ scope: 'local' })
+  } catch {
+    // A sessão em memória já é descartada pelo provider; não há o que fazer
+    // se o storage também estiver indisponível.
   }
 }
 
@@ -84,21 +100,49 @@ function mapAuthError(error, fallbackMessage) {
   }
 }
 
-export default function AuthProvider({ children }) {
+export function AuthProvider({ children }) {
   const [session, setSession] = useState(null)
   const [demoUser, setDemoUser] = useState(getDemoUser)
   const [isLoading, setIsLoading] = useState(isSupabaseConfigured)
+  const [accessNotice, setAccessNotice] = useState(null)
+  const signOutQueuedRef = useRef(false)
 
   useEffect(() => {
     if (!supabase) return undefined
 
     let cancelled = false
 
+    function requestSignOut() {
+      if (cancelled || signOutQueuedRef.current) return
+
+      signOutQueuedRef.current = true
+      window.setTimeout(async () => {
+        await discardLocalSupabaseSession()
+        signOutQueuedRef.current = false
+      }, 0)
+    }
+
+    function applySession(nextSession) {
+      if (cancelled) return
+
+      const nextUser = nextSession?.user ?? null
+
+      if (nextUser && !isOwnerOrStaff(nextUser)) {
+        setSession(null)
+        setAccessNotice(ACCESS_DENIED_MESSAGE)
+        requestSignOut()
+        return
+      }
+
+      setSession(nextSession)
+      if (nextUser) setAccessNotice(null)
+    }
+
     supabase.auth
       .getSession()
       .then(({ data }) => {
         if (cancelled) return
-        setSession(data.session ?? null)
+        applySession(data.session ?? null)
         setIsLoading(false)
       })
       .catch(() => {
@@ -108,8 +152,7 @@ export default function AuthProvider({ children }) {
       })
 
     const { data } = supabase.auth.onAuthStateChange((_event, nextSession) => {
-      if (cancelled) return
-      setSession(nextSession ?? null)
+      applySession(nextSession ?? null)
       setIsLoading(false)
     })
 
@@ -120,45 +163,61 @@ export default function AuthProvider({ children }) {
   }, [])
 
   const user = demoUser ?? session?.user ?? null
-  const role = user?.app_metadata?.role
-  const isAuthenticated = Boolean(user)
-  const isStaff = isSupabaseConfigured
-    ? STAFF_ROLES.includes(role)
-    : Boolean(demoUser)
+  const role = user?.app_metadata?.role ?? null
+  const authenticated = Boolean(demoUser) || isAuthenticated(session)
+  const ownerOrStaff = isOwnerOrStaff(user)
 
   async function signIn(email, password) {
+    setAccessNotice(null)
+
     if (!supabase) {
       return {
         error: {
           code: 'DEMO_MODE',
           message:
-            'O login por e-mail está disponível apenas com o Supabase configurado. Use o acesso de demonstração.',
+            'O login por e-mail está disponível apenas com o Supabase configurado. Use as credenciais de teste ou o modo demonstração local.',
         },
       }
     }
 
-    const { data, error } = await supabase.auth.signInWithPassword({
-      email: email.trim(),
-      password,
-    })
+    try {
+      const { data, error } = await supabase.auth.signInWithPassword({
+        email: email.trim(),
+        password,
+      })
 
-    if (error) {
-      return { error: mapAuthError(error, 'Não foi possível entrar no painel.') }
-    }
+      if (error) {
+        return {
+          error: mapAuthError(error, 'Não foi possível entrar no painel.'),
+        }
+      }
 
-    if (!STAFF_ROLES.includes(data.user?.app_metadata?.role)) {
-      await supabase.auth.signOut()
+      if (!isOwnerOrStaff(data.user)) {
+        setSession(null)
+        setAccessNotice(ACCESS_DENIED_MESSAGE)
+
+        await discardLocalSupabaseSession()
+
+        return {
+          error: {
+            code: 'NOT_STAFF',
+            message: ACCESS_DENIED_MESSAGE,
+          },
+        }
+      }
+
+      setSession(data.session ?? null)
+      setAccessNotice(null)
+      return { error: null }
+    } catch {
       return {
         error: {
-          code: 'NOT_STAFF',
+          code: 'NETWORK_ERROR',
           message:
-            'Esta conta não tem permissão de owner/staff para acessar o painel.',
+            'Não foi possível conectar. Verifique sua internet e tente novamente.',
         },
       }
     }
-
-    setSession(data.session ?? null)
-    return { error: null }
   }
 
   async function signInDemo() {
@@ -174,22 +233,24 @@ export default function AuthProvider({ children }) {
 
     persistDemoUser(true)
     setDemoUser(DEMO_USER)
+    setAccessNotice(null)
     return { error: null }
   }
 
   async function signOut() {
-    if (supabase && session) {
-      const { error } = await supabase.auth.signOut()
-
-      if (error) {
-        return {
-          error: mapAuthError(error, 'Não foi possível sair do painel agora.'),
-        }
+    if (supabase) {
+      try {
+        await supabase.auth.signOut()
+      } catch {
+        // A limpeza local abaixo garante o logout do app mesmo sem rede.
       }
+
+      await discardLocalSupabaseSession()
     }
 
     setSession(null)
     setDemoUser(null)
+    setAccessNotice(null)
     persistDemoUser(false)
     return { error: null }
   }
@@ -199,10 +260,14 @@ export default function AuthProvider({ children }) {
       value={{
         user,
         session,
+        role,
         isLoading,
-        isAuthenticated,
-        isStaff,
+        isAuthenticated: authenticated,
+        isOwnerOrStaff: ownerOrStaff,
+        isStaff: ownerOrStaff,
         isDemoMode: !isSupabaseConfigured,
+        accessNotice,
+        clearAccessNotice: () => setAccessNotice(null),
         signIn,
         signInDemo,
         signOut,

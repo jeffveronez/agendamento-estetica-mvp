@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { LoaderCircle } from 'lucide-react'
-import Logo from './components/Logo'
+import AuthLoadingScreen from './components/AuthLoadingScreen'
+import StaffRoute from './components/StaffRoute'
 import Home from './pages/Home'
+import Login from './pages/Login'
 import OwnerDashboard from './pages/OwnerDashboard'
-import OwnerLogin from './pages/OwnerLogin'
 import { useAuth } from './hooks/useAuth'
 
 function getRoute() {
@@ -14,25 +14,8 @@ function getRoute() {
   return 'home'
 }
 
-function AuthLoadingScreen() {
-  return (
-    <div className="grid min-h-screen place-items-center bg-cream px-6 text-center">
-      <div>
-        <div className="flex justify-center">
-          <Logo />
-        </div>
-        <LoaderCircle
-          className="mx-auto mt-8 size-5 animate-spin text-emerald-deep"
-          aria-hidden="true"
-        />
-        <p className="mt-3 text-sm text-muted">Verificando acesso...</p>
-      </div>
-    </div>
-  )
-}
-
 export default function App() {
-  const { isAuthenticated, isStaff, isLoading } = useAuth()
+  const { isAuthenticated, isOwnerOrStaff, isLoading } = useAuth()
   const [route, setRoute] = useState(getRoute)
   const routeRef = useRef(route)
 
@@ -57,19 +40,31 @@ export default function App() {
   }, [])
 
   useEffect(() => {
-    if (route === 'login' && !isLoading && isAuthenticated && isStaff) {
+    if (
+      route === 'login' &&
+      !isLoading &&
+      isAuthenticated &&
+      isOwnerOrStaff
+    ) {
       window.location.replace('#/painel')
     }
+  }, [route, isLoading, isAuthenticated, isOwnerOrStaff])
 
-    if (route === 'dashboard' && !isLoading && (!isAuthenticated || !isStaff)) {
-      window.location.replace('#/login')
-    }
-  }, [route, isLoading, isAuthenticated, isStaff])
+  if (route === 'dashboard') {
+    return (
+      <StaffRoute>
+        <OwnerDashboard />
+      </StaffRoute>
+    )
+  }
 
-  if (route === 'login' || route === 'dashboard') {
+  if (route === 'login') {
     if (isLoading) return <AuthLoadingScreen />
-    if (!isAuthenticated || !isStaff) return <OwnerLogin />
-    return <OwnerDashboard />
+    if (isAuthenticated && isOwnerOrStaff) {
+      return <AuthLoadingScreen label="Abrindo o painel..." />
+    }
+
+    return <Login />
   }
 
   return <Home />

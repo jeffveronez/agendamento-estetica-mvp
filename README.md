@@ -78,11 +78,12 @@ Em modo demonstração, uma reserva de exemplo às 10:00 permite testar o bloque
 
 Acesse **`#/login`** pelo link “Painel do dono” no rodapé. O painel em **`#/painel`** exige sessão autenticada com papel `owner`/`staff`.
 
-- **Login real:** e-mail e senha via Supabase Auth, com mostrar/ocultar senha, loading, mensagens para credenciais inválidas, e-mail não confirmado, excesso de tentativas e rede.
-- **Sessão:** hidratada com `getSession()` e acompanhada por `onAuthStateChange`; logout no header do painel limpa a sessão.
-- **Rotas protegidas:** `#/painel` sem sessão redireciona para `#/login`; após login, o painel carrega os agendamentos reais via RLS.
-- **Modo demonstração:** o formulário de e-mail/senha permanece visível, e o botão **“Entrar no modo demonstração”** cria uma sessão local em `sessionStorage` para testar o painel sem banco. Ela persiste no reload da aba e é apagada no logout.
-- **Segurança:** somente contas com `app_metadata.role` `owner` ou `staff` acessam; a senha é enviada direto ao Supabase Auth e não é armazenada pelo app.
+- **Contexto:** `AuthContext.jsx` centraliza `getSession()`/`onAuthStateChange`; `authContext.js` expõe os helpers `isAuthenticated(session)` e `isOwnerOrStaff(user)`, que leem `app_metadata.role` (nunca `user_metadata`).
+- **Guarda de rota:** `StaffRoute` bloqueia `#/painel` sem sessão ou papel válido e redireciona imediatamente para `#/login`, sem renderizar o painel.
+- **Papel inválido:** se houver sessão válida sem papel `owner`/`staff`, o logout local é automático, o storage é limpo e a tela exibe **“Acesso restrito à equipe autorizada”**.
+- **Credenciais de teste:** card na tela de login com e-mail visível e botão **“Preencher credenciais de teste”**. Em demonstração, a conta é `demo@lumiere.local` (a senha é preenchida pelo botão). Em ambiente Supabase, configure `VITE_TEST_OWNER_EMAIL` e `VITE_TEST_OWNER_PASSWORD`.
+- **Fallback local:** botão secundário **“Entrar em modo demonstração local”** cria uma sessão owner em `sessionStorage`, preservada no reload da aba e apagada no logout.
+- **Segurança:** a senha é enviada direto ao Supabase Auth e não é armazenada pelo app. As variáveis `VITE_TEST_OWNER_*` são públicas no bundle; use apenas uma conta de teste/staging, nunca credenciais de produção.
 
 ## Painel do dono
 
@@ -100,7 +101,7 @@ Acesse **`#/login`** pelo link “Painel do dono” no rodapé. O painel em **`#
 O app é instalável e funciona offline após a primeira visita:
 
 - `public/manifest.webmanifest` — nome, escopo, `display: standalone`, cores, ícones any/maskable e atalhos para Agendar e Painel.
-- `public/sw.js` — cache `lumiere-estetica-v6` com pré-cache do shell e dos assets com hash, network-first para navegação, cache-first para estáticos e fallback offline.
+- `public/sw.js` — cache `lumiere-estetica-v7` com pré-cache do shell e dos assets com hash, network-first para navegação, cache-first para estáticos e fallback offline.
 - `public/icons/` — ícones 192, 512, maskable e apple-touch-icon.
 - `src/lib/registerServiceWorker.js` — registra o service worker **somente em produção** (`npm run build`/`preview`); o dev com HMR não é afetado.
 
@@ -110,7 +111,7 @@ Como instalar:
 - **Desktop Chrome/Edge:** ícone de instalação na barra de endereços ou menu → “Instalar Lumière”.
 - **iPhone/iPad:** Safari → Compartilhar → “Adicionar à Tela de Início”.
 
-Requisitos: HTTPS em produção (ou `localhost`) e deploy na raiz do domínio. No modo offline, landing, agendamento, login demo e painel semanal com bloqueios em demonstração funcionam; fontes externas e chamadas ao Supabase real continuam dependendo de rede.
+Requisitos: HTTPS em produção (ou `localhost`) e deploy na raiz do domínio. No modo offline, landing, agendamento, login demo (incluindo card de teste) e painel semanal com bloqueios em demonstração funcionam; fontes externas e chamadas ao Supabase real continuam dependendo de rede.
 
 ## Variáveis de ambiente
 
@@ -118,6 +119,8 @@ Apenas os nomes são versionados, em `.env.example`:
 
 - `VITE_SUPABASE_URL`
 - `VITE_SUPABASE_ANON_KEY`
+- `VITE_TEST_OWNER_EMAIL` (opcional; e-mail do card de teste)
+- `VITE_TEST_OWNER_PASSWORD` (opcional; senha do card de teste)
 
 Preencha os valores em `.env.local` (ignorado pelo Git). Sem as variáveis, o app funciona em **modo demonstração**, com `supabase = null` e sem quebrar o build.
 
@@ -137,9 +140,9 @@ src/
 │   ├── booking/        # fluxo de agendamento em 3 etapas
 │   ├── dashboard/      # cards, status, métricas, faixa semanal e bloqueios
 │   └── ...             # Header, Hero, Services, HowItWorks, About, CTA, Footer
-├── context/            # AuthProvider e AuthContext
+├── context/            # AuthContext.jsx, authContext.js e helpers
 ├── hooks/              # useAuth
-├── pages/              # Home, OwnerLogin e OwnerDashboard
+├── pages/              # Home, Login e OwnerDashboard
 └── lib/                # appointments.js, booking.js, format.js e Supabase
 ```
 
