@@ -69,6 +69,239 @@ function AuthAside() {
   )
 }
 
+function NewPasswordPanel({ onComplete, onCancel }) {
+  const [password, setPassword] = useState('')
+  const [confirmation, setConfirmation] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
+  const [showConfirmation, setShowConfirmation] = useState(false)
+  const [error, setError] = useState(null)
+  const [isSubmitting, setIsSubmitting] = useState(false)
+
+  async function handleSubmit(event) {
+    event.preventDefault()
+
+    if (isSubmitting) return
+
+    if (password.length < 8) {
+      setError({
+        message: 'A nova senha deve ter pelo menos 8 caracteres.',
+      })
+      return
+    }
+
+    if (password !== confirmation) {
+      setError({ message: 'As senhas informadas não coincidem.' })
+      return
+    }
+
+    setError(null)
+    setIsSubmitting(true)
+
+    try {
+      const result = await onComplete(password)
+      if (result?.error) setError(result.error)
+    } catch {
+      setError({
+        message:
+          'Não foi possível atualizar a senha agora. Tente novamente em instantes.',
+      })
+    } finally {
+      setIsSubmitting(false)
+    }
+  }
+
+  async function handleCancel() {
+    if (isSubmitting) return
+    setIsSubmitting(true)
+    setError(null)
+
+    try {
+      await onCancel()
+    } catch {
+      setError({
+        message: 'Não foi possível sair da recuperação agora.',
+      })
+    } finally {
+      setIsSubmitting(false)
+    }
+  }
+
+  return (
+    <div>
+      <p className="text-[0.65rem] font-medium tracking-[0.22em] text-gold uppercase">
+        Recuperação de acesso
+      </p>
+      <h1 className="mt-3 font-display text-4xl leading-tight text-ink">
+        Defina uma nova senha.
+      </h1>
+      <p className="mt-3 max-w-sm text-sm leading-relaxed text-muted">
+        Escolha uma senha nova para voltar a acessar o painel da clínica.
+      </p>
+
+      {error && (
+        <div
+          role="alert"
+          className="mt-6 flex items-start gap-3 rounded-2xl border border-red-200 bg-red-50/60 p-4 text-sm text-red-800"
+        >
+          <AlertCircle
+            className="mt-0.5 size-4 shrink-0"
+            aria-hidden="true"
+          />
+          <p className="leading-relaxed">{error.message}</p>
+        </div>
+      )}
+
+      <form onSubmit={handleSubmit} noValidate className="mt-6 space-y-5">
+        <div>
+          <label
+            htmlFor="new-password"
+            className="text-xs font-medium tracking-[0.12em] text-muted uppercase"
+          >
+            Nova senha
+          </label>
+          <div className="relative mt-2">
+            <Lock
+              className="pointer-events-none absolute top-1/2 left-4 size-4 -translate-y-1/2 text-muted"
+              aria-hidden="true"
+            />
+            <input
+              id="new-password"
+              type={showPassword ? 'text' : 'password'}
+              autoComplete="new-password"
+              value={password}
+              onChange={(event) => {
+                setPassword(event.target.value)
+                if (error) setError(null)
+              }}
+              disabled={isSubmitting}
+              placeholder="Mínimo de 8 caracteres"
+              className={`${inputClasses} pr-12 pl-11`}
+            />
+            <button
+              type="button"
+              onClick={() => setShowPassword((visible) => !visible)}
+              aria-label={showPassword ? 'Ocultar nova senha' : 'Mostrar nova senha'}
+              disabled={isSubmitting}
+              className="absolute top-1/2 right-2 inline-flex size-9 -translate-y-1/2 items-center justify-center rounded-full text-muted transition-colors hover:bg-cream hover:text-ink disabled:opacity-50"
+            >
+              {showPassword ? (
+                <EyeOff className="size-4" aria-hidden="true" />
+              ) : (
+                <Eye className="size-4" aria-hidden="true" />
+              )}
+            </button>
+          </div>
+        </div>
+
+        <div>
+          <label
+            htmlFor="confirm-password"
+            className="text-xs font-medium tracking-[0.12em] text-muted uppercase"
+          >
+            Confirme a nova senha
+          </label>
+          <div className="relative mt-2">
+            <Lock
+              className="pointer-events-none absolute top-1/2 left-4 size-4 -translate-y-1/2 text-muted"
+              aria-hidden="true"
+            />
+            <input
+              id="confirm-password"
+              type={showConfirmation ? 'text' : 'password'}
+              autoComplete="new-password"
+              value={confirmation}
+              onChange={(event) => {
+                setConfirmation(event.target.value)
+                if (error) setError(null)
+              }}
+              disabled={isSubmitting}
+              placeholder="Repita a nova senha"
+              className={`${inputClasses} pr-12 pl-11`}
+            />
+            <button
+              type="button"
+              onClick={() =>
+                setShowConfirmation((visible) => !visible)
+              }
+              aria-label={
+                showConfirmation
+                  ? 'Ocultar confirmação de senha'
+                  : 'Mostrar confirmação de senha'
+              }
+              disabled={isSubmitting}
+              className="absolute top-1/2 right-2 inline-flex size-9 -translate-y-1/2 items-center justify-center rounded-full text-muted transition-colors hover:bg-cream hover:text-ink disabled:opacity-50"
+            >
+              {showConfirmation ? (
+                <EyeOff className="size-4" aria-hidden="true" />
+              ) : (
+                <Eye className="size-4" aria-hidden="true" />
+              )}
+            </button>
+          </div>
+        </div>
+
+        <p className="text-[0.7rem] leading-relaxed text-muted">
+          Use pelo menos 8 caracteres. A senha é enviada diretamente ao
+          Supabase Auth.
+        </p>
+
+        <button
+          type="submit"
+          disabled={isSubmitting}
+          className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-emerald-deep px-6 py-3 text-sm font-medium text-ivory transition-colors hover:bg-emerald-mid disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          {isSubmitting ? (
+            <LoaderCircle
+              className="size-4 animate-spin"
+              aria-hidden="true"
+            />
+          ) : (
+            <Lock className="size-4" aria-hidden="true" />
+          )}
+          {isSubmitting ? 'Salvando...' : 'Salvar nova senha'}
+        </button>
+      </form>
+
+      <button
+        type="button"
+        onClick={handleCancel}
+        disabled={isSubmitting}
+        className="mt-5 inline-flex w-full items-center justify-center rounded-full border border-sand bg-white px-6 py-3 text-sm font-medium text-ink transition-colors hover:bg-cream disabled:opacity-50"
+      >
+        Sair da recuperação
+      </button>
+    </div>
+  )
+}
+
+function PasswordResetSuccess({ onBack }) {
+  return (
+    <div role="status">
+      <p className="text-[0.65rem] font-medium tracking-[0.22em] text-gold uppercase">
+        Senha atualizada
+      </p>
+      <h1 className="mt-3 font-display text-4xl leading-tight text-ink">
+        Tudo certo.
+      </h1>
+      <div className="mt-6 flex items-start gap-3 rounded-2xl border border-emerald-soft bg-emerald-soft/40 p-4 text-sm text-emerald-deep">
+        <CheckCircle2 className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+        <p className="leading-relaxed">
+          Sua nova senha foi salva. Entre novamente no painel usando a senha
+          atualizada.
+        </p>
+      </div>
+      <button
+        type="button"
+        onClick={onBack}
+        className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-full bg-emerald-deep px-6 py-3 text-sm font-medium text-ivory transition-colors hover:bg-emerald-mid"
+      >
+        <LogIn className="size-4" aria-hidden="true" />
+        Ir para o login
+      </button>
+    </div>
+  )
+}
+
 function PasswordResetPanel({
   isDemoMode,
   email,
@@ -194,6 +427,10 @@ export default function Login() {
     isDemoMode,
     signIn,
     requestPasswordReset,
+    completePasswordReset,
+    cancelPasswordRecovery,
+    isPasswordRecovery,
+    recoveryError,
     signInDemo,
     accessNotice,
     clearAccessNotice,
@@ -210,6 +447,7 @@ export default function Login() {
   const [resetSent, setResetSent] = useState(false)
   const [resetError, setResetError] = useState(null)
   const [isResetSubmitting, setIsResetSubmitting] = useState(false)
+  const [passwordResetDone, setPasswordResetDone] = useState(false)
 
   const configuredTestEmail = (
     import.meta.env.VITE_TEST_OWNER_EMAIL ?? ''
@@ -218,7 +456,7 @@ export default function Login() {
   const testEmail = isDemoMode ? DEMO_EMAIL : configuredTestEmail
   const testPassword = isDemoMode ? DEMO_PASSWORD : configuredTestPassword
   const hasTestCredentials = Boolean(testEmail && testPassword)
-  const alertMessage = error?.message || accessNotice
+  const alertMessage = error?.message || recoveryError?.message || accessNotice
 
   function clearAlerts() {
     setError(null)
@@ -286,6 +524,22 @@ export default function Login() {
     } finally {
       setIsResetSubmitting(false)
     }
+  }
+
+  async function handleCompletePasswordReset(newPassword) {
+    const { error: resetAuthError } = await completePasswordReset(newPassword)
+
+    if (resetAuthError) return { error: resetAuthError }
+
+    setPasswordResetDone(true)
+    return { error: null }
+  }
+
+  async function handleCancelPasswordRecovery() {
+    await cancelPasswordRecovery()
+    setPasswordResetDone(false)
+    setIsResetMode(false)
+    return { error: null }
   }
 
   async function goToDashboard() {
@@ -390,7 +644,16 @@ export default function Login() {
           <AuthAside />
 
           <div className="p-6 sm:p-10">
-            {isResetMode ? (
+            {passwordResetDone ? (
+              <PasswordResetSuccess
+                onBack={() => setPasswordResetDone(false)}
+              />
+            ) : isPasswordRecovery ? (
+              <NewPasswordPanel
+                onComplete={handleCompletePasswordReset}
+                onCancel={handleCancelPasswordRecovery}
+              />
+            ) : isResetMode ? (
               <PasswordResetPanel
                 isDemoMode={isDemoMode}
                 email={resetEmail}

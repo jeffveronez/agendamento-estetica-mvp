@@ -51,7 +51,12 @@ function getRoute() {
 }
 
 export default function App() {
-  const { isAuthenticated, isOwnerOrStaff, isLoading } = useAuth()
+  const {
+    isAuthenticated,
+    isOwnerOrStaff,
+    isLoading,
+    isPasswordRecovery,
+  } = useAuth()
   const [route, setRoute] = useState(getRoute)
   const routeRef = useRef(route)
 
@@ -76,15 +81,32 @@ export default function App() {
   }, [])
 
   useEffect(() => {
+    if (isPasswordRecovery && route !== 'login') {
+      window.location.replace('#/login')
+    }
+  }, [route, isPasswordRecovery])
+
+  useEffect(() => {
     if (
       route === 'login' &&
       !isLoading &&
+      !isPasswordRecovery &&
       isAuthenticated &&
       isOwnerOrStaff
     ) {
       window.location.replace('#/painel')
     }
-  }, [route, isLoading, isAuthenticated, isOwnerOrStaff])
+  }, [route, isLoading, isAuthenticated, isOwnerOrStaff, isPasswordRecovery])
+
+  if (isPasswordRecovery) {
+    if (isLoading) {
+      return (
+        <AuthLoadingScreen label="Preparando a redefinição de senha..." />
+      )
+    }
+
+    return <Login />
+  }
 
   if (route === 'dashboard') {
     return (

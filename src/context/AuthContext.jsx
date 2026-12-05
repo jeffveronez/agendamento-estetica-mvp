@@ -9,6 +9,75 @@ import {
 import { isSupabaseConfigured, supabase } from '../lib/supabase'
 
 const DEMO_SESSION_KEY = 'lumiere:demo-owner-session'
+const RECOVERY_SESSION_KEY = 'lumiere:password-recovery'
+
+function hasRecoverySession() {
+  if (typeof window === 'undefined') return false
+
+  try {
+    return window.sessionStorage.getItem(RECOVERY_SESSION_KEY) === 'true'
+  } catch {
+    return false
+  }
+}
+
+function persistRecoverySession(isActive) {
+  if (typeof window === 'undefined') return
+
+  try {
+    if (isActive) {
+      window.sessionStorage.setItem(RECOVERY_SESSION_KEY, 'true')
+    } else {
+      window.sessionStorage.removeItem(RECOVERY_SESSION_KEY)
+    }
+  } catch {
+    // Sem storage, a recuperação ainda funciona durante a navegação atual.
+  }
+}
+
+function readRecoveryParams() {
+  if (typeof window === 'undefined') {
+    return { tokenHash: null, isRecovery: false }
+  }
+
+  const searchParams = new URLSearchParams(window.location.search)
+  const rawHash = window.location.hash.replace(/^#/, '')
+  const [, hashQuery = ''] = rawHash.split('?')
+  const hashParams = new URLSearchParams(hashQuery)
+
+  return {
+    tokenHash:
+      searchParams.get('token_hash') ?? hashParams.get('token_hash'),
+    isRecovery:
+      (searchParams.get('type') ?? hashParams.get('type')) === 'recovery',
+  }
+}
+
+function clearRecoveryParamsFromUrl() {
+  if (typeof window === 'undefined') return
+
+  const url = new URL(window.location.href)
+  url.searchParams.delete('token_hash')
+  url.searchParams.delete('type')
+
+  const rawHash = url.hash.replace(/^#/, '')
+  const [hashPath, hashQuery] = rawHash.split('?')
+
+  if (hashQuery) {
+    const params = new URLSearchParams(hashQuery)
+    params.delete('token_hash')
+    params.delete('type')
+    const nextQuery = params.toString()
+    url.hash = `#${hashPath}${nextQuery ? `?${nextQuery}` : ''}`
+  }
+
+  try {
+    window.history.replaceState(null, '', url.toString())
+  } catch {
+    // A URL não precisa ser limpa para o fluxo continuar.
+  }
+}
+
 const DEMO_USER = {
   id: 'demo-owner',
   email: DEMO_EMAIL,
@@ -50,6 +119,52 @@ async function discardLocalSupabaseSession() {
   } catch {
     // A sessão em memória já é descartada pelo provider; não há o que fazer
     // se o storage também estiver indisponível.
+  }
+}
+
+function mapPasswordUpdateError(error) {
+  const message = (error?.message ?? '').toLowerCase()
+  const status = error?.status
+
+  if (status === 429 || message.includes('too many')) {
+    return {
+      code: 'TOO_MANY_REQUESTS',
+      message:
+        'Muitas tentativas. Aguarde alguns minutos e tente novamente.',
+    }
+  }
+
+  if (
+    message.includes('failed to fetch') ||
+    message.includes('network') ||
+    message.includes('fetch')
+  ) {
+    return {
+      code: 'NETWORK_ERROR',
+      message:
+        'Não foi possível conectar. Verifique sua internet e tente novamente.',
+    }
+  }
+
+  if (message.includes('different from')) {
+    return {
+      code: 'SAME_PASSWORD',
+      message: 'A nova senha deve ser diferente da senha atual.',
+    }
+  }
+
+  if (message.includes('password')) {
+    return {
+      code: 'WEAK_PASSWORD',
+      message:
+        'A nova senha não atende aos requisitos. Use pelo menos 8 caracteres.',
+    }
+  }
+
+  return {
+    code: 'PASSWORD_UPDATE_ERROR',
+    message:
+      'Não foi possível atualizar a senha agora. Tente novamente em instantes.',
   }
 }
 
@@ -154,21 +269,52 @@ export function AuthProvider({ children }) {
   const [demoUser, setDemoUser] = useState(getDemoUser)
   const [isLoading, setIsLoading] = useState(isSupabaseConfigured)
   const [accessNotice, setAccessNotice] = useState(null)
+  const [isPasswordRecovery, setIsPasswordRecovery] = useState(false)
+  const [recoveryError, setRecoveryError] = useState(null)
   const signOutQueuedRef = useRef(false)
 
   useEffect(() => {
     if (!supabase) return undefined
 
     let cancelled = false
+    const recoveryParams = readRecoveryParams()
 
-    function requestSignOut() {
-      if (cancelled || signOutQueuedRef.current) return
+    if (recoveryParams.tokenHash || recoveryParams.isRecovery) {
+      persistRecoverySession(true)
+    }
 
-      signOutQueuedRef.current = true
-      window.setTimeout(async () => {
-        await discardLocalSupabaseSession()
-        signOutQueuedRef.current = false
-      }, 0)
+    function acceptRecovery(nextSession) {
+      if (cancelled) return
+
+      if (!nextSession?.user) {
+        persistRecoverySession(false)
+        setSession(null)
+        setIsPasswordRecovery(false)
+        setRecoveryError({
+          code: 'INVALID_RECOVERY_LINK',
+          message:
+            'Link de recuperação inválido ou expirado. Solicite um novo link.',
+        })
+        return
+      }
+
+      setSession(nextSession)
+      setIsPasswordRecovery(true)
+      setRecoveryError(null)
+      persistRecoverySession(true)
+      clearRecoveryParamsFromUrl()
+    }
+
+    function failRecovery() {
+      persistRecoverySession(false)
+      setSession(null)
+      setIsPasswordRecovery(false)
+      setRecoveryError({
+        code: 'INVALID_RECOVERY_LINK',
+        message:
+          'Link de recuperação inválido ou expirado. Solicite um novo link.',
+      })
+      clearRecoveryParamsFromUrl()
     }
 
     function applySession(nextSession) {
@@ -187,23 +333,82 @@ export function AuthProvider({ children }) {
       if (nextUser) setAccessNotice(null)
     }
 
-    supabase.auth
-      .getSession()
-      .then(({ data }) => {
-        if (cancelled) return
-        applySession(data.session ?? null)
-        setIsLoading(false)
-      })
-      .catch(() => {
-        if (cancelled) return
-        setSession(null)
-        setIsLoading(false)
-      })
+    function requestSignOut() {
+      if (cancelled || signOutQueuedRef.current) return
 
-    const { data } = supabase.auth.onAuthStateChange((_event, nextSession) => {
-      applySession(nextSession ?? null)
-      setIsLoading(false)
-    })
+      signOutQueuedRef.current = true
+      window.setTimeout(async () => {
+        await discardLocalSupabaseSession()
+        signOutQueuedRef.current = false
+      }, 0)
+    }
+
+    const { data } = supabase.auth.onAuthStateChange(
+      (event, nextSession) => {
+        if (cancelled) return
+
+        if (event === 'PASSWORD_RECOVERY') {
+          acceptRecovery(nextSession)
+          setIsLoading(false)
+          return
+        }
+
+        if (hasRecoverySession() && nextSession?.user) {
+          acceptRecovery(nextSession)
+          setIsLoading(false)
+          return
+        }
+
+        applySession(nextSession ?? null)
+        setIsLoading(false)
+      },
+    )
+
+    if (recoveryParams.tokenHash) {
+      supabase.auth
+        .verifyOtp({
+          type: 'recovery',
+          token_hash: recoveryParams.tokenHash,
+        })
+        .then(({ data: verifyData, error }) => {
+          if (cancelled) return
+
+          if (error) {
+            failRecovery()
+            setIsLoading(false)
+            return
+          }
+
+          acceptRecovery(verifyData?.session ?? null)
+          setIsLoading(false)
+        })
+        .catch(() => {
+          if (cancelled) return
+          failRecovery()
+          setIsLoading(false)
+        })
+    } else {
+      supabase.auth
+        .getSession()
+        .then(({ data: sessionData }) => {
+          if (cancelled) return
+
+          const nextSession = sessionData.session ?? null
+
+          if (nextSession && hasRecoverySession()) {
+            acceptRecovery(nextSession)
+          } else {
+            applySession(nextSession)
+          }
+
+          setIsLoading(false)
+        })
+        .catch(() => {
+          if (cancelled) return
+          setSession(null)
+          setIsLoading(false)
+        })
+    }
 
     return () => {
       cancelled = true
@@ -255,6 +460,9 @@ export function AuthProvider({ children }) {
         }
       }
 
+      persistRecoverySession(false)
+      setIsPasswordRecovery(false)
+      setRecoveryError(null)
       setSession(data.session ?? null)
       setAccessNotice(null)
       return { error: null }
@@ -313,6 +521,62 @@ export function AuthProvider({ children }) {
     }
   }
 
+  async function completePasswordReset(password) {
+    if (!supabase || !isPasswordRecovery) {
+      return {
+        error: {
+          code: 'RECOVERY_NOT_READY',
+          message:
+            'Não há uma recuperação de senha ativa. Solicite um novo link.',
+        },
+      }
+    }
+
+    if (typeof password !== 'string' || password.length < 8) {
+      return {
+        error: {
+          code: 'VALIDATION_ERROR',
+          message: 'A nova senha deve ter pelo menos 8 caracteres.',
+        },
+      }
+    }
+
+    try {
+      const { error } = await supabase.auth.updateUser({ password })
+
+      if (error) {
+        return { error: mapPasswordUpdateError(error) }
+      }
+
+      persistRecoverySession(false)
+      setIsPasswordRecovery(false)
+      setRecoveryError(null)
+      setSession(null)
+      setAccessNotice(null)
+      await discardLocalSupabaseSession()
+
+      return { error: null }
+    } catch {
+      return {
+        error: {
+          code: 'NETWORK_ERROR',
+          message:
+            'Não foi possível atualizar a senha. Verifique sua conexão e tente novamente.',
+        },
+      }
+    }
+  }
+
+  async function cancelPasswordRecovery() {
+    persistRecoverySession(false)
+    setIsPasswordRecovery(false)
+    setRecoveryError(null)
+    setSession(null)
+    setAccessNotice(null)
+    await discardLocalSupabaseSession()
+    return { error: null }
+  }
+
   async function signInDemo() {
     if (isSupabaseConfigured) {
       return {
@@ -341,9 +605,12 @@ export function AuthProvider({ children }) {
       await discardLocalSupabaseSession()
     }
 
+    persistRecoverySession(false)
     setSession(null)
     setDemoUser(null)
     setAccessNotice(null)
+    setIsPasswordRecovery(false)
+    setRecoveryError(null)
     persistDemoUser(false)
     return { error: null }
   }
@@ -359,10 +626,14 @@ export function AuthProvider({ children }) {
         isOwnerOrStaff: ownerOrStaff,
         isStaff: ownerOrStaff,
         isDemoMode: !isSupabaseConfigured,
+        isPasswordRecovery,
+        recoveryError,
         accessNotice,
         clearAccessNotice: () => setAccessNotice(null),
         signIn,
         requestPasswordReset,
+        completePasswordReset,
+        cancelPasswordRecovery,
         signInDemo,
         signOut,
       }}
