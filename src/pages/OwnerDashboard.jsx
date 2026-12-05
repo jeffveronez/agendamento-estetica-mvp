@@ -20,6 +20,7 @@ import AppointmentCard from '../components/dashboard/AppointmentCard'
 import MetricCard from '../components/dashboard/MetricCard'
 import ScheduleBlockCard from '../components/dashboard/ScheduleBlockCard'
 import ScheduleBlockForm from '../components/dashboard/ScheduleBlockForm'
+import ServiceCatalog from '../components/dashboard/ServiceCatalog'
 import WeekStrip from '../components/dashboard/WeekStrip'
 import { STATUS_LABELS } from '../components/dashboard/statusMeta'
 import {
@@ -792,6 +793,8 @@ export default function OwnerDashboard() {
             )}
           </div>
         </section>
+
+        <ServiceCatalog />
       </main>
 
       <footer className="mt-4 border-t border-sand/80 bg-ivory">

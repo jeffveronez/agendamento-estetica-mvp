@@ -25,7 +25,7 @@ const ACTIVE_STATUSES = ['pending', 'confirmed']
 const DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/
 const TIME_PATTERN = /^([01]\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?$/
 
-const MOCK_SERVICES = [
+const INITIAL_MOCK_SERVICES = [
   {
     id: '11111111-1111-4111-8111-111111111111',
     name: 'Limpeza de pele profunda',
@@ -68,10 +68,14 @@ const MOCK_SERVICES = [
   },
 ]
 
+let mockServices = INITIAL_MOCK_SERVICES.map((service) => ({ ...service }))
 let mockAppointments = []
 let mockBlocks = []
 let mockSequence = 0
 let mockBlockSequence = 0
+let mockServiceSequence = 0
+
+const SERVICE_COLUMNS = 'id, name, duration_minutes, price, active, created_at'
 
 const clinicClock = new Intl.DateTimeFormat('en-GB', {
   timeZone: CLINIC_TIME_ZONE,
@@ -296,7 +300,7 @@ function buildMockAppointments() {
   return [
     {
       id: 'demo-seed-1',
-      service_id: MOCK_SERVICES[0].id,
+      service_id: mockServices[0].id,
       appointment_date: seedDate,
       start_time: '10:00',
       end_time: '11:00',
@@ -308,7 +312,7 @@ function buildMockAppointments() {
     },
     {
       id: 'demo-seed-2',
-      service_id: MOCK_SERVICES[1].id,
+      service_id: mockServices[1].id,
       appointment_date: seedDate,
       start_time: '11:30',
       end_time: '12:20',
@@ -338,17 +342,19 @@ function buildMockBlocks() {
 }
 
 function seedMockState() {
+  mockServices = INITIAL_MOCK_SERVICES.map((service) => ({ ...service }))
   mockAppointments = buildMockAppointments()
   mockBlocks = buildMockBlocks()
   mockSequence = 0
   mockBlockSequence = 0
+  mockServiceSequence = 0
 }
 
 seedMockState()
 
 /**
- * Restaura os agendamentos e bloqueios de demonstração. Útil em testes e em
- * um eventual botão "reiniciar demonstração"; não afeta o Supabase real.
+ * Restaura serviços, agendamentos e bloqueios de demonstração. Útil em testes
+ * e em um eventual botão "reiniciar demonstração"; não afeta o Supabase real.
  */
 export function resetMockAppointments() {
   seedMockState()
@@ -416,18 +422,188 @@ async function fetchOccupiedSlots(appointmentDate) {
   return { data: slots, error: null }
 }
 
+function parseServicePayload(input, { requireAll = false } = {}) {
+  const payload = {}
+
+  if (requireAll || input?.name !== undefined) {
+    const name = typeof input?.name === 'string' ? input.name.trim() : ''
+    if (name.length < 2 || name.length > 120) {
+      return errorResult(
+        'VALIDATION_ERROR',
+        'O nome do serviço deve ter entre 2 e 120 caracteres.',
+      )
+    }
+    payload.name = name
+  }
+
+  if (requireAll || input?.duration_minutes !== undefined) {
+    const duration = Number(input?.duration_minutes)
+    if (
+      !Number.isInteger(duration) ||
+      duration < 15 ||
+      duration > 480 ||
+      duration % 5 !== 0
+    ) {
+      return errorResult(
+        'VALIDATION_ERROR',
+        'A duração deve ser um múltiplo de 5 entre 15 e 480 minutos.',
+      )
+    }
+    payload.duration_minutes = duration
+  }
+
+  if (requireAll || input?.price !== undefined) {
+    const rawPrice =
+      typeof input?.price === 'string'
+        ? input.price.trim().replace(',', '.')
+        : input?.price
+    const price = Number(rawPrice)
+
+    if (rawPrice === '' || !Number.isFinite(price) || price < 0) {
+      return errorResult('VALIDATION_ERROR', 'Informe um preço válido.')
+    }
+
+    payload.price = Math.round(price * 100) / 100
+  }
+
+  if (requireAll || input?.active !== undefined) {
+    payload.active = input?.active === undefined ? true : input.active === true
+  }
+
+  if (!requireAll && Object.keys(payload).length === 0) {
+    return errorResult('VALIDATION_ERROR', 'Informe ao menos um campo do serviço.')
+  }
+
+  return { data: payload, error: null }
+}
+
 /**
- * Lista os serviços ativos, ordenados por nome.
+ * Lista todos os serviços, inclusive inativos, para o painel do staff.
+ * No Supabase depende da RLS de owner/staff; no demo lê o estado local.
+ *
  * Retorna { data: Service[], error }.
  */
-export async function listActiveServices() {
+export async function listAllServices() {
   if (!supabase) {
-    return { data: normalizeServices(MOCK_SERVICES), error: null }
+    return {
+      data: mockServices
+        .map((service) => ({ ...service }))
+        .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR')),
+      error: null,
+    }
   }
 
   const { data, error } = await supabase
     .from('services')
-    .select('id, name, duration_minutes, price, active, created_at')
+    .select(SERVICE_COLUMNS)
+    .order('name', { ascending: true })
+
+  if (error) {
+    return {
+      data: [],
+      error: mapOwnerError(
+        error,
+        'Não foi possível carregar o catálogo de serviços.',
+      ),
+    }
+  }
+
+  return { data: data ?? [], error: null }
+}
+
+/**
+ * Cria um serviço. Requer staff autenticado no modo Supabase.
+ *
+ * @param {{ name: string, duration_minutes: number, price: number|string, active?: boolean }} input
+ * @returns {Promise<{ data: object|null, error: object|null }>}
+ */
+export async function createService(input) {
+  const parsed = parseServicePayload(input, { requireAll: true })
+  if (parsed.error) return parsed
+
+  if (!supabase) {
+    const service = {
+      id: `demo-service-${String(++mockServiceSequence).padStart(3, '0')}`,
+      ...parsed.data,
+      created_at: new Date().toISOString(),
+    }
+
+    mockServices.push(service)
+    return { data: { ...service }, error: null }
+  }
+
+  const { data, error } = await supabase
+    .from('services')
+    .insert(parsed.data)
+    .select(SERVICE_COLUMNS)
+    .single()
+
+  if (error) {
+    return {
+      data: null,
+      error: mapOwnerError(error, 'Não foi possível cadastrar o serviço.'),
+    }
+  }
+
+  return { data, error: null }
+}
+
+/**
+ * Edita um serviço existente; aceita atualização parcial (ex.: só active).
+ * Nunca apaga o registro para preservar o histórico de agendamentos.
+ *
+ * @param {string} serviceId
+ * @param {object} input
+ * @returns {Promise<{ data: object|null, error: object|null }>}
+ */
+export async function updateService(serviceId, input) {
+  if (!serviceId || typeof serviceId !== 'string') {
+    return errorResult('VALIDATION_ERROR', 'Serviço inválido.')
+  }
+
+  const parsed = parseServicePayload(input)
+  if (parsed.error) return parsed
+
+  if (!supabase) {
+    const index = mockServices.findIndex((service) => service.id === serviceId)
+
+    if (index === -1) {
+      return errorResult('NOT_FOUND', 'Serviço não encontrado.')
+    }
+
+    mockServices[index] = { ...mockServices[index], ...parsed.data }
+    return { data: { ...mockServices[index] }, error: null }
+  }
+
+  const { data, error } = await supabase
+    .from('services')
+    .update(parsed.data)
+    .eq('id', serviceId)
+    .select(SERVICE_COLUMNS)
+    .single()
+
+  if (error) {
+    return {
+      data: null,
+      error: mapOwnerError(error, 'Não foi possível atualizar o serviço.'),
+    }
+  }
+
+  return { data, error: null }
+}
+
+/**
+ * Lista os serviços ativos, ordenados por nome, para o agendamento público.
+ * Retorna { data: Service[], error }.
+ */
+export async function listActiveServices() {
+  if (!supabase) {
+    return { data: normalizeServices(mockServices), error: null }
+  }
+
+  const { data, error } = await supabase
+    .from('services')
+    .select(SERVICE_COLUMNS)
     .eq('active', true)
     .order('name', { ascending: true })
 
@@ -468,7 +644,7 @@ export async function listAppointmentsByDateRange(startDate, endDate) {
           appointment.appointment_date <= endDate,
       )
       .map((appointment) => {
-        const service = MOCK_SERVICES.find(
+        const service = mockServices.find(
           (mockService) => mockService.id === appointment.service_id,
         )
 
@@ -897,7 +1073,7 @@ export async function createAppointment(input) {
   let service = null
 
   if (!supabase) {
-    service = MOCK_SERVICES.find(
+    service = mockServices.find(
       (mockService) => mockService.id === serviceId && mockService.active,
     )
   } else {

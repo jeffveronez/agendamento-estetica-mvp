@@ -3,8 +3,8 @@
 > Documentação viva do projeto. Atualize este arquivo a cada mudança relevante de escopo, regra de negócio ou arquitetura.
 
 **Última atualização:** 04/12/2026
-**Versão:** 0.9.1 — normalização de rotas e correção da consulta de bloqueios
-**Status:** landing, reserva, painel e PWA validados; autenticação centralizada, rotas normalizadas e consulta de bloqueios corrigida. Aplicação do schema no Supabase real e teste com uma conta staff real ainda pendentes.
+**Versão:** 0.10.0 — gestão do catálogo de serviços
+**Status:** landing, reserva, painel e PWA validados; catálogo de serviços editável no painel, com fallback demo e sincronização com o agendamento público. Aplicação do schema no Supabase real e teste com uma conta staff real ainda pendentes.
 
 ---
 
@@ -34,7 +34,7 @@ Criar um mini app SaaS de agendamento online para uma clínica de estética, no 
 **Incluído:**
 - Landing page responsiva de apresentação da clínica.
 - PWA instalável no celular e no desktop, com cache do app shell e funcionamento offline básico.
-- Catálogo de serviços com duração e preço.
+- Catálogo de serviços com duração, preço e gestão de disponibilidade pelo painel.
 - Fluxo de agendamento do cliente implementado na seção `#agendar` (serviço → data → horário → dados → confirmação).
 - Painel do dono com agenda por data, navegação diária, visão semanal, resumo do dia, alteração de status e gestão de bloqueios horários (base implementada em modo demonstração e via RLS).
 - Regras de disponibilidade e bloqueio de horários concorrentes.
@@ -110,6 +110,7 @@ O projeto usa **JavaScript (JSX)** nesta fase. A camada de acesso ao Supabase fi
     │   │   ├── MetricCard.jsx
     │   │   ├── ScheduleBlockCard.jsx   # bloqueio com badge e desbloquear
     │   │   ├── ScheduleBlockForm.jsx   # formulário de bloqueio
+    │   │   ├── ServiceCatalog.jsx       # catálogo e formulário de serviço
     │   │   ├── StatusBadge.jsx
     │   │   ├── WeekStrip.jsx           # faixa Seg–Dom + indicadores
     │   │   └── statusMeta.js
@@ -166,6 +167,7 @@ supabase/
 - `duration_minutes` é um inteiro entre 15 e 480, múltiplo de 5. A duração real pode ser 50, 60 ou 75 min, por exemplo.
 - `price` usa `numeric(10,2)` no PostgreSQL — **nunca** ponto flutuante para dinheiro.
 - Serviço inativo não aparece no catálogo público nem aceita novas reservas; agendamentos antigos permanecem no histórico.
+- O staff pode cadastrar e editar serviços no painel. Não há hard delete na UI: para retirar um serviço do agendamento público, ele é desativado, preservando a FK e o histórico de atendimentos.
 - Preços e durações exibidos com formatação `pt-BR` (ex.: `R$ 180`).
 
 **Catálogo inicial (ilustrativo):**
@@ -302,7 +304,7 @@ O fluxo está implementado na seção `#agendar` da landing, em `src/components/
 
 **Implementação atual:**
 
-- **Serviços:** `listActiveServices()` popula cards com `duration_minutes` e `price` formatado com `Intl.NumberFormat('pt-BR', { currency: 'BRL' })`. Loading, erro com retry e estado vazio são tratados.
+- **Serviços:** `listActiveServices()` popula cards com `duration_minutes` e `price` formatado com `Intl.NumberFormat('pt-BR', { currency: 'BRL' })`. Loading, erro com retry e estado vazio são tratados. Alterações feitas no catálogo do painel são lidas na próxima montagem de `#/agendar`: serviços inativos somem e nome/duração/preço atualizados prevalecem.
 - **Data:** input nativo com `min = hoje` e `max = hoje + 60 dias`; a data inicial é o próximo dia útil. O formulário mostra a data por extenso em pt-BR.
 - **Horários:** `buildTimeSlots()` gera inícios de 30 em 30 min, respeitando o fechamento (seg–sex até 19h, sábado até 14h), a duração do serviço, a janela de 60 dias e a antecedência de 4h para o dia atual. Domingos mostram aviso de clínica fechada.
 - **Ocupados:** `getOccupiedSlots(date)` alimenta os slots; qualquer interseção com a duração escolhida aparece riscada, desabilitada e com rótulo “Ocupado”. A mesma regra é reforçada no banco pela constraint de exclusão.
@@ -315,7 +317,10 @@ O fluxo está implementado na seção `#agendar` da landing, em `src/components/
 
 **Contrato da camada de dados** (todas as funções devolvem `{ data, error }` e não lançam exceção):
 
-- `listActiveServices()`: serviços ativos, ordenados por nome.
+- `listActiveServices()`: serviços ativos, ordenados por nome, para o agendamento público.
+- `listAllServices()`: todos os serviços, inclusive inativos, para o staff.
+- `createService({ name, duration_minutes, price, active })`: cadastra um serviço (RLS de staff no Supabase).
+- `updateService(id, input)`: edita campos ou apenas `active`; não apaga o registro.
 - `getOccupiedSlots(date)`: intervalos ocupados da data, ignorando cancelados.
 - `listAppointmentsByDateRange(startDate, endDate)`: agenda do período com serviço e cliente; usada pelo painel para carregar a semana em uma consulta. `listAppointmentsByDate(date)` delega para o mesmo intervalo de um dia.
 - `listScheduleBlocksByDateRange(startDate, endDate)`: bloqueios do período, somente staff.
@@ -354,7 +359,7 @@ O painel base está disponível em **`#/painel`** (link “Painel do dono” no 
 - **Bloqueios sem schema:** se a consulta a `schedule_blocks` falhar (ex.: schema antigo), a agenda continua carregando e exibe um aviso com a mensagem `SCHEMA_NOT_READY`.
 - **Consulta de bloqueios:** usa `select('*')` e apenas `.order('block_date', { ascending: true })` no servidor; o desempate por `start_time` é feito no cliente. Isso evita projeções/ordenações frágeis que geravam HTTP 400 no PostgREST.
 
-**Ainda pendente:** recuperação de senha, criação manual de agendamento, CRUD de serviços, lista de clientes, no-show e relatórios. O schema é single-clinic; o acesso de staff é global nesta fase, não por `clinic_id`.
+**Ainda pendente:** recuperação de senha, criação manual de agendamento, lista de clientes, no-show e relatórios. O schema é single-clinic; o acesso de staff é global nesta fase, não por `clinic_id`.
 
 ### 4.6 Autenticação e login
 
@@ -447,16 +452,26 @@ cp .env.example .env.local
   - requisições cross-origin e rotas `/rest/`, `/auth/` e `/storage/` não são interceptadas nem cacheadas;
   - no `activate`, versões antigas do cache são removidas.
 - **Registro:** `src/lib/registerServiceWorker.js`, chamado em `main.jsx`, registra apenas em produção (`import.meta.env.PROD`). O modo dev com HMR não recebe service worker; falhas de registro são silenciosas.
-- **Versão do cache:** `lumiere-estetica-v8`. Incremente ao mudar a estratégia de cache, os ícones ou o shell.
+- **Versão do cache:** `lumiere-estetica-v9`. Incremente ao mudar a estratégia de cache, os ícones ou o shell.
 - **Instalação:** no Android/Chrome, menu → “Instalar app”; no desktop Chrome/Edge, ícone de instalação na barra de endereços; no iPhone/iPad, Safari → Compartilhar → “Adicionar à Tela de Início”. Requer HTTPS (ou `localhost`).
 - **Offline:** depois da primeira visita, landing, agendamento, login, painel e assets ficam disponíveis. Em modo demonstração é possível autenticar com um clique e usar o painel offline; fontes do Google e APIs do Supabase continuam dependendo de rede.
 - **Atalhos:** o manifesto oferece “Agendar horário” (`/#agendar`) e “Painel do dono” (`/#/painel`).
 - **Limites desta etapa:** sem push notifications, background sync ou aviso de nova versão; deployments devem ser na raiz do domínio (paths absolutos).
-- **Validação:** Chrome reportou `installabilityErrors: []`; manifest e ícones responderam 200; service worker ativado com cache v8; reload offline serviu login com card de credenciais, painel semanal, bloqueio seed e criação de bloqueio no modo demonstração a partir do cache.
+- **Validação:** Chrome reportou `installabilityErrors: []`; manifest e ícones responderam 200; service worker ativado com cache v9; reload offline serviu login com card de credenciais, painel semanal, catálogo de serviços, bloqueio seed e criação de bloqueio no modo demonstração a partir do cache.
 
 ---
 
 ## 8. Histórico inicial
+
+### 2026-12-04 — v0.10.0 (catálogo de serviços)
+
+- Criada a seção “Serviços da clínica” no painel, com lista de ativos/inativos, criação e edição de nome, duração, preço e status.
+- O catálogo não apaga serviços fisicamente; a desativação oculta do agendamento público e preserva o histórico/FK.
+- Adicionadas `listAllServices`, `createService` e `updateService` à camada de dados, com validação e RLS de staff no Supabase.
+- O fallback demo passou a ter serviços mutáveis; o agendamento público lê apenas ativos e usa os valores atualizados de duração/preço.
+- Catálogo integrado ao `#/painel` abaixo da agenda, com formulário acessível e responsivo em 320/390/1440.
+- Validado: criação, edição, desativação de serviço com histórico, ocultação no fluxo público, novo serviço na etapa 1/2 e persistência demo.
+- PWA atualizado para cache v9; documentação e versão 0.10.0.
 
 ### 2026-12-04 — v0.9.1 (rotas e consulta de bloqueios)
 
@@ -583,14 +598,14 @@ cp .env.example .env.local
 
 1. **Teste real de staff:** criar uma conta owner/staff em staging, validar login, leitura e atualização de status via RLS e o logout.
 2. **Autenticação complementar:** recuperação de senha, convite/criação de usuários staff e proteção contra abuso no login.
-3. **Painel:** criação manual de agendamentos, CRUD de serviços, no-show, lista de clientes e relatórios.
+3. **Painel:** criação manual de agendamentos, no-show, lista de clientes e relatórios.
 4. **Ambiente de staging:** reaplicar o schema atualizado no projeto Supabase (incluindo `schedule_blocks`), cadastrar os serviços definitivos e testar insert/update real antes de produção.
 5. **Buffer e feriados:** buffer de 10 min entre atendimentos e tabela de feriados; os bloqueios manuais já estão implementados.
 6. **Robustez:** rate limit/captcha na reserva pública, testes unitários adicionais da disponibilidade e alerta de nova versão do PWA.
 7. **Deploy:** Vercel/Netlify com as variáveis configuradas no painel do provedor.
 8. **Notificações:** e-mail transacional de confirmação e lembrete (pós-MVP).
 9. **PWA avançado:** screenshots para instalação mais rica e push notifications (pós-MVP).
-10. **Performance:** avaliar code-splitting do bundle em modo Supabase (build atual ~572 kB minificado, ~157 kB gzip) para reduzir o tempo de primeira carga.
+10. **Performance:** avaliar code-splitting do bundle em modo Supabase (build atual ~589 kB minificado, ~160 kB gzip) para reduzir o tempo de primeira carga.
 
 ---
 
