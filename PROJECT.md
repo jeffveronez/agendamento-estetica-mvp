@@ -2,9 +2,9 @@
 
 > Documentação viva do projeto. Atualize este arquivo a cada mudança relevante de escopo, regra de negócio ou arquitetura.
 
-**Última atualização:** 04/12/2026
+**Última atualização:** 05/12/2026
 **Versão:** 0.10.0 — gestão do catálogo de serviços
-**Status:** landing, reserva, painel e PWA validados; catálogo de serviços editável no painel, com fallback demo e sincronização com o agendamento público. Aplicação do schema no Supabase real e teste com uma conta staff real ainda pendentes.
+**Status:** landing, reserva, painel e PWA validados; catálogo de serviços editável, resumo do dia esclarecido e proteção local inicial contra abuso na reserva pública. Aplicação do schema no Supabase real e teste com uma conta staff real ainda pendentes.
 
 ---
 
@@ -310,6 +310,7 @@ O fluxo está implementado na seção `#agendar` da landing, em `src/components/
 - **Ocupados:** `getOccupiedSlots(date)` alimenta os slots; qualquer interseção com a duração escolhida aparece riscada, desabilitada e com rótulo “Ocupado”. A mesma regra é reforçada no banco pela constraint de exclusão.
 - **Formulário:** valida nome (2–120), telefone (8–30) e observações (até 1000) no cliente; os campos têm labels, `aria-invalid` e mensagens associadas. O envio usa `createAppointment()` com estado “Confirmando...” e bloqueio de duplo clique.
 - **Erros amigáveis:** `SLOT_CONFLICT` mostra “Esse horário acabou de ser reservado” e oferece “Escolher outro horário”, voltando à etapa 2 e recarregando a agenda. Erros de serviço, janela, antecedência, validação, permissão e rede também têm mensagens claras e ações de recuperação quando aplicável.
+- **Proteção inicial contra abuso:** honeypot visualmente oculto (`website`) no formulário, cooldown local de 15 segundos entre reservas bem-sucedidas e limite de 3 reservas por 10 minutos (chave `lumiere:public-booking-submissions` no `localStorage`). As mensagens são em português e o primeiro agendamento/fluxo demo seguem normais. É uma proteção client-side/best-effort; rate limit/captcha no servidor permanecem pendentes.
 - **Confirmação:** exibe status “Aguardando confirmação”, resumo com serviço, data, horário, duração, total, cliente e observações, além de um código curto da solicitação. Permite fazer outro agendamento ou voltar ao início.
 - **Acessibilidade:** stepper com `aria-current`, foco no título de cada etapa, `aria-live` para mudança de etapa/confirmação, slots com `aria-pressed` e `disabled`.
 - **Responsividade:** uma coluna no mobile e duas na etapa 3 em desktop; sem overflow horizontal em 320, 390 e 1440 px. No mobile, o resumo da etapa 3 aparece antes do formulário.
@@ -341,7 +342,9 @@ O painel base está disponível em **`#/painel`** (link “Painel do dono” no 
 - **Visão semanal:** faixa Seg–Dom da semana da data selecionada, com intervalo `dd/mm – dd/mm`. Destaca o dia selecionado (esmeralda), o dia atual (contorno dourado) e mostra um ponto nos dias com agendamentos ativos. Clicar em qualquer dia troca a data imediatamente.
 - **Carregamento por semana:** `listAppointmentsByDateRange(weekStart, weekEnd)` e `listScheduleBlocksByDateRange(weekStart, weekEnd)` buscam a semana em paralelo. Ao navegar entre dias da semana já carregada, agenda, total, confirmados e receita são derivados no cliente sem novo request; ao cruzar a semana, os dados são recarregados.
 - **Indicador semanal:** o ponto considera agendamentos `pending`, `confirmed` ou `completed`; cancelados e no-show não acendem o marcador (mas continuam na lista do dia).
-- **Resumo do dia:** três indicadores — total de agendamentos (todos os status), confirmados e receita estimada.
+- **Resumo do dia:** três indicadores — Agendamentos (total de registros do dia, com hint de ativos versus cancelados/no-show), Confirmados e Receita estimada.
+  - `activeCount` considera `pending`, `confirmed` e `completed`; `excludedCount = totalCount - activeCount`. O hint do card Agendamentos explicita essa diferença.
+  - Uma nota abaixo dos cards esclarece que bloqueios ocupam a disponibilidade mas não entram nos cards, e que cancelados/no-show permanecem na agenda para histórico mas não contam como ativos nem na receita.
   - Receita estimada soma os serviços com status `pending`, `confirmed` ou `completed`; `cancelled` e `no_show` ficam fora. Tudo é recalculado ao trocar de dia ou de status.
 - **Lista do dia:** horário de início/fim, cliente, telefone, serviço, duração, preço, observações e badge de status.
 - **Gestão de status:** ações contextuais:
@@ -392,7 +395,7 @@ O painel base está disponível em **`#/painel`** (link “Painel do dono” no 
 - A autenticação usa Supabase Auth com e-mail/senha; a sessão é persistida pelo SDK e validada por `getSession`/`onAuthStateChange`. A guarda `StaffRoute` só renderiza o painel com sessão e papel `owner`/`staff`.
 - Credenciais de teste em `VITE_TEST_OWNER_EMAIL`/`VITE_TEST_OWNER_PASSWORD` são embutidas no bundle (variáveis `VITE_*` são públicas). Use somente conta de teste/staging e remova-as de produção.
 - O modo demonstração simula a sessão em `sessionStorage` apenas quando não há Supabase configurado; não cria token nem acessa API.
-- **Pendência:** limitar abuso da reserva pública (rate limit/captcha) antes de produção.
+- **Pendência:** a proteção atual contra abuso é client-side; ainda faltam rate limit/captcha no servidor antes de produção.
 
 ---
 
@@ -452,16 +455,23 @@ cp .env.example .env.local
   - requisições cross-origin e rotas `/rest/`, `/auth/` e `/storage/` não são interceptadas nem cacheadas;
   - no `activate`, versões antigas do cache são removidas.
 - **Registro:** `src/lib/registerServiceWorker.js`, chamado em `main.jsx`, registra apenas em produção (`import.meta.env.PROD`). O modo dev com HMR não recebe service worker; falhas de registro são silenciosas.
-- **Versão do cache:** `lumiere-estetica-v9`. Incremente ao mudar a estratégia de cache, os ícones ou o shell.
+- **Versão do cache:** `lumiere-estetica-v10`. Incremente ao mudar a estratégia de cache, os ícones ou o shell.
 - **Instalação:** no Android/Chrome, menu → “Instalar app”; no desktop Chrome/Edge, ícone de instalação na barra de endereços; no iPhone/iPad, Safari → Compartilhar → “Adicionar à Tela de Início”. Requer HTTPS (ou `localhost`).
 - **Offline:** depois da primeira visita, landing, agendamento, login, painel e assets ficam disponíveis. Em modo demonstração é possível autenticar com um clique e usar o painel offline; fontes do Google e APIs do Supabase continuam dependendo de rede.
 - **Atalhos:** o manifesto oferece “Agendar horário” (`/#agendar`) e “Painel do dono” (`/#/painel`).
 - **Limites desta etapa:** sem push notifications, background sync ou aviso de nova versão; deployments devem ser na raiz do domínio (paths absolutos).
-- **Validação:** Chrome reportou `installabilityErrors: []`; manifest e ícones responderam 200; service worker ativado com cache v9; reload offline serviu login com card de credenciais, painel semanal, catálogo de serviços, bloqueio seed e criação de bloqueio no modo demonstração a partir do cache.
+- **Validação:** Chrome reportou `installabilityErrors: []`; manifest e ícones responderam 200; service worker ativado com cache v10; reload offline serviu login com card de credenciais, painel semanal, catálogo de serviços, bloqueio seed e criação de bloqueio no modo demonstração a partir do cache.
 
 ---
 
 ## 8. Histórico inicial
+
+### 2026-12-05 — clareza do resumo e proteção da reserva
+
+- O hint do card Agendamentos passou a mostrar `activeCount` e `excludedCount`; uma nota abaixo dos cards esclarece bloqueios, cancelados e no-show.
+- Adicionada proteção inicial contra abuso no fluxo público: honeypot oculto, cooldown local de 15 s e limite de 3 reservas por 10 min via `localStorage`.
+- O fluxo de 3 etapas, o tratamento de `SLOT_CONFLICT`, as regras de disponibilidade/overbooking e o modo demonstração foram preservados.
+- PWA atualizado para cache v10.
 
 ### 2026-12-04 — v0.10.0 (catálogo de serviços)
 
@@ -601,11 +611,11 @@ cp .env.example .env.local
 3. **Painel:** criação manual de agendamentos, no-show, lista de clientes e relatórios.
 4. **Ambiente de staging:** reaplicar o schema atualizado no projeto Supabase (incluindo `schedule_blocks`), cadastrar os serviços definitivos e testar insert/update real antes de produção.
 5. **Buffer e feriados:** buffer de 10 min entre atendimentos e tabela de feriados; os bloqueios manuais já estão implementados.
-6. **Robustez:** rate limit/captcha na reserva pública, testes unitários adicionais da disponibilidade e alerta de nova versão do PWA.
+6. **Robustez:** rate limit/captcha no servidor para a reserva pública (o cooldown/honeypot atuais são client-side), testes unitários adicionais da disponibilidade e alerta de nova versão do PWA.
 7. **Deploy:** Vercel/Netlify com as variáveis configuradas no painel do provedor.
 8. **Notificações:** e-mail transacional de confirmação e lembrete (pós-MVP).
 9. **PWA avançado:** screenshots para instalação mais rica e push notifications (pós-MVP).
-10. **Performance:** avaliar code-splitting do bundle em modo Supabase (build atual ~589 kB minificado, ~160 kB gzip) para reduzir o tempo de primeira carga.
+10. **Performance:** avaliar code-splitting do bundle em modo Supabase (build atual ~591 kB minificado, ~161 kB gzip) para reduzir o tempo de primeira carga.
 
 ---
 

@@ -35,6 +35,9 @@ export default function DetailsStep({
     ? SCHEDULE_ERROR_CODES.has(submitError.code)
     : false
   const isServiceError = submitError?.code === 'SERVICE_NOT_FOUND'
+  const isThrottleError = ['COOLDOWN', 'RATE_LIMITED'].includes(
+    submitError?.code,
+  )
 
   return (
     <div>
@@ -57,6 +60,21 @@ export default function DetailsStep({
 
       <form onSubmit={onSubmit} noValidate className="mt-6 grid gap-6 lg:grid-cols-[1.1fr_0.9fr]">
         <div className="min-w-0">
+          <div className="sr-only" aria-hidden="true">
+            <label htmlFor="customer-website">Não preencha este campo</label>
+            <input
+              id="customer-website"
+              name="website"
+              type="text"
+              tabIndex={-1}
+              autoComplete="off"
+              value={values.website ?? ''}
+              onChange={(event) =>
+                onChange('website', event.target.value)
+              }
+            />
+          </div>
+
           {submitError && (
             <div
               role="alert"
@@ -68,7 +86,9 @@ export default function DetailsStep({
                   <p className="font-medium">
                     {submitError.code === 'SLOT_CONFLICT'
                       ? 'Esse horário acabou de ser reservado'
-                      : 'Não foi possível concluir o agendamento'}
+                      : isThrottleError
+                        ? 'Aguarde um momento'
+                        : 'Não foi possível concluir o agendamento'}
                   </p>
                   <p className="mt-1 leading-relaxed text-red-700/90">
                     {submitError.message}

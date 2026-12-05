@@ -15,6 +15,78 @@ const EMPTY_FORM = {
   customerName: '',
   customerPhone: '',
   notes: '',
+  // Honeypot: humanos não veem/preenchem este campo.
+  website: '',
+}
+
+const BOOKING_GUARD_KEY = 'lumiere:public-booking-submissions'
+const BOOKING_GUARD_WINDOW_MS = 10 * 60 * 1000
+const BOOKING_GUARD_MAX_SUBMISSIONS = 3
+const BOOKING_GUARD_COOLDOWN_MS = 15 * 1000
+
+function readRecentBookingSubmissions() {
+  if (typeof window === 'undefined') return []
+
+  try {
+    const raw = window.localStorage.getItem(BOOKING_GUARD_KEY)
+    const parsed = raw ? JSON.parse(raw) : []
+    const now = Date.now()
+
+    if (!Array.isArray(parsed)) return []
+
+    return parsed.filter(
+      (timestamp) =>
+        Number.isFinite(timestamp) &&
+        timestamp <= now &&
+        now - timestamp < BOOKING_GUARD_WINDOW_MS,
+    )
+  } catch {
+    return []
+  }
+}
+
+function getBookingGuardError() {
+  const submissions = readRecentBookingSubmissions()
+  const now = Date.now()
+
+  if (submissions.length >= BOOKING_GUARD_MAX_SUBMISSIONS) {
+    return {
+      code: 'RATE_LIMITED',
+      message:
+        'Muitas reservas em pouco tempo. Aguarde 10 minutos ou fale com a clínica antes de tentar novamente.',
+    }
+  }
+
+  const lastSubmission = submissions.length
+    ? Math.max(...submissions)
+    : 0
+  const remainingMs = BOOKING_GUARD_COOLDOWN_MS - (now - lastSubmission)
+  const remainingSeconds = Math.ceil(remainingMs / 1000)
+
+  if (lastSubmission > 0 && remainingSeconds > 0) {
+    return {
+      code: 'COOLDOWN',
+      message: `Aguarde ${remainingSeconds} ${
+        remainingSeconds === 1 ? 'segundo' : 'segundos'
+      } antes de fazer outra reserva.`,
+    }
+  }
+
+  return null
+}
+
+function recordBookingSubmission() {
+  if (typeof window === 'undefined') return
+
+  try {
+    const now = Date.now()
+    const submissions = readRecentBookingSubmissions()
+    const next = [...submissions, now].slice(-BOOKING_GUARD_MAX_SUBMISSIONS)
+
+    window.localStorage.setItem(BOOKING_GUARD_KEY, JSON.stringify(next))
+  } catch {
+    // Sem storage, o fluxo segue normalmente; a proteção é best-effort.
+  }
 }
 
 function validateForm(values) {
@@ -264,6 +336,15 @@ export default function BookingSection() {
       return
     }
 
+    if (formValues.website?.trim()) {
+      setSubmitError({
+        code: 'BOT_DETECTED',
+        message:
+          'Não foi possível concluir o agendamento. Tente novamente em instantes.',
+      })
+      return
+    }
+
     const nextErrors = validateForm(formValues)
 
     if (Object.keys(nextErrors).length > 0) {
@@ -272,6 +353,13 @@ export default function BookingSection() {
       requestAnimationFrame(() => {
         document.getElementById(FIELD_IDS[firstField])?.focus()
       })
+      return
+    }
+
+    const guardError = getBookingGuardError()
+
+    if (guardError) {
+      setSubmitError(guardError)
       return
     }
 
@@ -294,6 +382,7 @@ export default function BookingSection() {
         return
       }
 
+      recordBookingSubmission()
       setAppointment(data)
       setStep(4)
       scrollToCard()

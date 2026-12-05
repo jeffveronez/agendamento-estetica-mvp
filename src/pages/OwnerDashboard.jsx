@@ -42,6 +42,7 @@ import { isSupabaseConfigured } from '../lib/supabase'
 import { useAuth } from '../hooks/useAuth'
 
 const currentYear = new Date().getFullYear()
+const ACTIVE_SUMMARY_STATUSES = ['pending', 'confirmed', 'completed']
 const REVENUE_STATUSES = ['pending', 'confirmed', 'completed']
 
 export default function OwnerDashboard() {
@@ -144,6 +145,10 @@ export default function OwnerDashboard() {
 
   const isReady = loadStatus === 'ready'
   const totalCount = selectedAppointments.length
+  const activeCount = selectedAppointments.filter((appointment) =>
+    ACTIVE_SUMMARY_STATUSES.includes(appointment.status),
+  ).length
+  const excludedCount = totalCount - activeCount
   const confirmedCount = selectedAppointments.filter(
     (appointment) => appointment.status === 'confirmed',
   ).length
@@ -605,7 +610,11 @@ export default function OwnerDashboard() {
             icon={CalendarDays}
             label="Agendamentos"
             value={isReady ? totalCount : '—'}
-            hint="Todos os status do dia."
+            hint={
+              excludedCount > 0
+                ? `${activeCount} ativo(s); ${excludedCount} cancelado(s)/no-show fora da contagem ativa.`
+                : 'Ativos no dia; cancelados e no-show ficam fora da contagem ativa.'
+            }
           />
           <MetricCard
             icon={CheckCircle2}
@@ -620,6 +629,12 @@ export default function OwnerDashboard() {
             hint="Pendentes, confirmados e concluídos."
           />
         </div>
+
+        <p className="mt-3 text-[0.7rem] leading-relaxed text-muted">
+          Bloqueios de horário ocupam a disponibilidade e não entram nos cards.
+          Cancelados e no-show permanecem na agenda para histórico, mas não
+          contam como ativos nem na receita.
+        </p>
 
         <section className="mt-8 rounded-2xl border border-sand/80 bg-ivory p-4 sm:p-6">
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
