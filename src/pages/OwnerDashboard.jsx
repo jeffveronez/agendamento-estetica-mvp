@@ -11,6 +11,7 @@ import {
   LoaderCircle,
   Lock,
   LogOut,
+  Plus,
   RefreshCw,
   ShieldCheck,
   Wallet,
@@ -19,6 +20,7 @@ import Logo from '../components/Logo'
 import AppointmentCard from '../components/dashboard/AppointmentCard'
 import MetricCard from '../components/dashboard/MetricCard'
 import ScheduleBlockCard from '../components/dashboard/ScheduleBlockCard'
+import ManualAppointmentForm from '../components/dashboard/ManualAppointmentForm'
 import ScheduleBlockForm from '../components/dashboard/ScheduleBlockForm'
 import ServiceCatalog from '../components/dashboard/ServiceCatalog'
 import WeekStrip from '../components/dashboard/WeekStrip'
@@ -59,6 +61,8 @@ export default function OwnerDashboard() {
   const [loadError, setLoadError] = useState(null)
   const [reloadKey, setReloadKey] = useState(0)
   const [isBlockFormOpen, setIsBlockFormOpen] = useState(false)
+  const [isManualFormOpen, setIsManualFormOpen] = useState(false)
+  const [manualFeedback, setManualFeedback] = useState(null)
   const [removingBlockId, setRemovingBlockId] = useState(null)
   const [blockFeedback, setBlockFeedback] = useState(null)
   const [updatingId, setUpdatingId] = useState(null)
@@ -172,6 +176,7 @@ export default function OwnerDashboard() {
     setUpdatingStatus(null)
     setLoadError(null)
     setBlockFeedback(null)
+    setManualFeedback(null)
 
     if (!nextDate) {
       setWeekAppointments([])
@@ -375,6 +380,32 @@ export default function OwnerDashboard() {
     } finally {
       setRemovingBlockId(null)
     }
+  }
+
+  function handleManualAppointmentCreated(appointment) {
+    const targetDate = appointment.appointment_date
+    const isInCurrentWeek =
+      weekStart &&
+      targetDate >= weekStart &&
+      targetDate <= weekEnd
+
+    if (isInCurrentWeek) {
+      setWeekAppointments((current) => [
+        ...current.filter((item) => item.id !== appointment.id),
+        appointment,
+      ])
+    }
+
+    setIsManualFormOpen(false)
+
+    if (targetDate !== date) {
+      selectDate(targetDate)
+    }
+
+    setManualFeedback({
+      type: 'success',
+      message: `Agendamento de ${appointment.customer_name} criado e confirmado.`,
+    })
   }
 
   return (
@@ -646,16 +677,52 @@ export default function OwnerDashboard() {
                 {date ? formatDateLong(date) : 'Nenhuma data selecionada'}
               </p>
             </div>
-            {loadStatus === 'loading' && date && (
-              <span className="inline-flex items-center gap-1.5 text-xs text-muted">
-                <LoaderCircle
-                  className="size-3.5 animate-spin"
-                  aria-hidden="true"
-                />
-                Carregando agenda...
-              </span>
-            )}
+            <div className="flex flex-wrap items-center gap-2">
+              {loadStatus === 'loading' && date && (
+                <span className="inline-flex items-center gap-1.5 text-xs text-muted">
+                  <LoaderCircle
+                    className="size-3.5 animate-spin"
+                    aria-hidden="true"
+                  />
+                  Carregando agenda...
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={() => setIsManualFormOpen((isOpen) => !isOpen)}
+                disabled={isBusy}
+                aria-expanded={isManualFormOpen}
+                aria-controls="manual-appointment-form"
+                className="inline-flex items-center justify-center gap-1.5 rounded-full bg-emerald-deep px-4 py-2.5 text-xs font-medium text-ivory transition-colors hover:bg-emerald-mid disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <Plus className="size-3.5" aria-hidden="true" />
+                Novo agendamento
+              </button>
+            </div>
           </div>
+
+          {isManualFormOpen && (
+            <div id="manual-appointment-form">
+              <ManualAppointmentForm
+                defaultDate={date || today}
+                onCreated={handleManualAppointmentCreated}
+                onClose={() => setIsManualFormOpen(false)}
+              />
+            </div>
+          )}
+
+          {manualFeedback && (
+            <p
+              role="status"
+              className="mt-4 flex items-start gap-2 rounded-xl border border-emerald-soft bg-emerald-soft/40 px-4 py-3 text-xs leading-relaxed text-emerald-deep"
+            >
+              <CheckCircle2
+                className="mt-0.5 size-3.5 shrink-0"
+                aria-hidden="true"
+              />
+              {manualFeedback.message}
+            </p>
+          )}
 
           {blocksError && (
             <div

@@ -3,8 +3,8 @@
 > Documentação viva do projeto. Atualize este arquivo a cada mudança relevante de escopo, regra de negócio ou arquitetura.
 
 **Última atualização:** 05/12/2026
-**Versão:** 0.10.0 — gestão do catálogo de serviços
-**Status:** landing, reserva, painel e PWA validados; catálogo de serviços editável, resumo do dia esclarecido e proteção local inicial contra abuso na reserva pública. Aplicação do schema no Supabase real e teste com uma conta staff real ainda pendentes.
+**Versão:** 0.10.0 — catálogo de serviços e agendamento manual
+**Status:** landing, reserva, painel e PWA validados; catálogo editável, resumo esclarecido, proteção local contra abuso na reserva pública e criação manual de agendamento no painel. Aplicação do schema no Supabase real e teste com uma conta staff real ainda pendentes.
 
 ---
 
@@ -329,6 +329,7 @@ O fluxo está implementado na seção `#agendar` da landing, em `src/components/
 - `deleteScheduleBlock(id)`: remove/desbloqueia; no demo libera o intervalo imediatamente.
 - `updateAppointmentStatus(id, status)`: altera o status pelo painel, com RLS de staff.
 - `createAppointment({ serviceId, appointmentDate, startTime, customerName, customerPhone, notes })`: valida serviço, janela, funcionamento, antecedência e conflito; cria `pending`.
+- `createManualAppointment({ serviceId, appointmentDate, startTime, customerName, customerPhone, notes })`: cria um agendamento pelo painel como `confirmed`; exige staff, valida serviço ativo, data futura e funcionamento, e rejeita conflito com atendimentos ativos ou `schedule_blocks`. Não aplica a janela de 60 dias nem a antecedência mínima de 4h do fluxo público.
 - Códigos de erro previstos: `VALIDATION_ERROR`, `INVALID_DATE`, `INVALID_TIME`, `DATE_OUT_OF_RANGE`, `MIN_ADVANCE`, `CLOSED_DAY`, `OUTSIDE_BUSINESS_HOURS`, `SERVICE_NOT_FOUND`, `SLOT_CONFLICT`, `BLOCK_CONFLICT`, `SCHEMA_NOT_READY`, `PERMISSION_DENIED` e `DATABASE_ERROR`.
 - **Modo demonstração:** sem Supabase configurado, usa serviços, agendamentos e bloqueios em memória. O seed fica no próximo dia útil (10:00 confirmado; 11:30 cancelado; bloqueio 13:00–14:00 “Intervalo / Almoço”) e `resetMockAppointments()` restaura tudo. Nenhuma exceção é lançada por falta de credenciais.
 
@@ -362,7 +363,7 @@ O painel base está disponível em **`#/painel`** (link “Painel do dono” no 
 - **Bloqueios sem schema:** se a consulta a `schedule_blocks` falhar (ex.: schema antigo), a agenda continua carregando e exibe um aviso com a mensagem `SCHEMA_NOT_READY`.
 - **Consulta de bloqueios:** usa `select('*')` e apenas `.order('block_date', { ascending: true })` no servidor; o desempate por `start_time` é feito no cliente. Isso evita projeções/ordenações frágeis que geravam HTTP 400 no PostgREST.
 
-**Ainda pendente:** recuperação de senha, criação manual de agendamento, lista de clientes, no-show e relatórios. O schema é single-clinic; o acesso de staff é global nesta fase, não por `clinic_id`.
+**Ainda pendente:** recuperação de senha, lista de clientes, no-show e relatórios. O schema é single-clinic; o acesso de staff é global nesta fase, não por `clinic_id`.
 
 ### 4.6 Autenticação e login
 
@@ -455,16 +456,25 @@ cp .env.example .env.local
   - requisições cross-origin e rotas `/rest/`, `/auth/` e `/storage/` não são interceptadas nem cacheadas;
   - no `activate`, versões antigas do cache são removidas.
 - **Registro:** `src/lib/registerServiceWorker.js`, chamado em `main.jsx`, registra apenas em produção (`import.meta.env.PROD`). O modo dev com HMR não recebe service worker; falhas de registro são silenciosas.
-- **Versão do cache:** `lumiere-estetica-v10`. Incremente ao mudar a estratégia de cache, os ícones ou o shell.
+- **Versão do cache:** `lumiere-estetica-v11`. Incremente ao mudar a estratégia de cache, os ícones ou o shell.
 - **Instalação:** no Android/Chrome, menu → “Instalar app”; no desktop Chrome/Edge, ícone de instalação na barra de endereços; no iPhone/iPad, Safari → Compartilhar → “Adicionar à Tela de Início”. Requer HTTPS (ou `localhost`).
 - **Offline:** depois da primeira visita, landing, agendamento, login, painel e assets ficam disponíveis. Em modo demonstração é possível autenticar com um clique e usar o painel offline; fontes do Google e APIs do Supabase continuam dependendo de rede.
 - **Atalhos:** o manifesto oferece “Agendar horário” (`/#agendar`) e “Painel do dono” (`/#/painel`).
 - **Limites desta etapa:** sem push notifications, background sync ou aviso de nova versão; deployments devem ser na raiz do domínio (paths absolutos).
-- **Validação:** Chrome reportou `installabilityErrors: []`; manifest e ícones responderam 200; service worker ativado com cache v10; reload offline serviu login com card de credenciais, painel semanal, catálogo de serviços, bloqueio seed e criação de bloqueio no modo demonstração a partir do cache.
+- **Validação:** Chrome reportou `installabilityErrors: []`; manifest e ícones responderam 200; service worker ativado com cache v11; reload offline serviu login com card de credenciais, painel semanal, catálogo de serviços, bloqueio seed e criação de bloqueio no modo demonstração a partir do cache.
 
 ---
 
 ## 8. Histórico inicial
+
+### 2026-12-05 — agendamento manual no painel
+
+- Adicionado o botão “Novo agendamento” e um formulário inline no painel para data, serviço, horário, cliente, telefone e observações.
+- Criada `createManualAppointment` na camada de dados; o registro nasce `confirmed`, usa RLS de staff e valida serviço ativo, funcionamento, duração e conflitos via `busy_slots` (atendimentos e bloqueios).
+- O dono pode encaixar horários do dia sem a janela de 60 dias/4h do fluxo público; conflitos continuam bloqueados pelas regras e constraints existentes.
+- Agenda, resumo e disponibilidade pública são atualizados imediatamente no demo; no Supabase real, a criação usa a mesma RLS de staff.
+- Validado em 320, 390 e 1440 px, com criação, conflito com atendimento, conflito com bloqueio e slot público ocupado.
+- PWA atualizado para cache v11; documentação atualizada.
 
 ### 2026-12-05 — clareza do resumo e proteção da reserva
 
@@ -608,14 +618,14 @@ cp .env.example .env.local
 
 1. **Teste real de staff:** criar uma conta owner/staff em staging, validar login, leitura e atualização de status via RLS e o logout.
 2. **Autenticação complementar:** recuperação de senha, convite/criação de usuários staff e proteção contra abuso no login.
-3. **Painel:** criação manual de agendamentos, no-show, lista de clientes e relatórios.
+3. **Painel:** no-show, lista de clientes e relatórios.
 4. **Ambiente de staging:** reaplicar o schema atualizado no projeto Supabase (incluindo `schedule_blocks`), cadastrar os serviços definitivos e testar insert/update real antes de produção.
 5. **Buffer e feriados:** buffer de 10 min entre atendimentos e tabela de feriados; os bloqueios manuais já estão implementados.
 6. **Robustez:** rate limit/captcha no servidor para a reserva pública (o cooldown/honeypot atuais são client-side), testes unitários adicionais da disponibilidade e alerta de nova versão do PWA.
 7. **Deploy:** Vercel/Netlify com as variáveis configuradas no painel do provedor.
 8. **Notificações:** e-mail transacional de confirmação e lembrete (pós-MVP).
 9. **PWA avançado:** screenshots para instalação mais rica e push notifications (pós-MVP).
-10. **Performance:** avaliar code-splitting do bundle em modo Supabase (build atual ~591 kB minificado, ~161 kB gzip) para reduzir o tempo de primeira carga.
+10. **Performance:** avaliar code-splitting do bundle em modo Supabase (build atual ~603 kB minificado, ~162 kB gzip) para reduzir o tempo de primeira carga.
 
 ---
 

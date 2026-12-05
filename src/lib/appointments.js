@@ -1173,3 +1173,202 @@ export async function createAppointment(input) {
 
   return { data: { ...payload, created_at: createdAt }, error: null }
 }
+
+/**
+ * Cria um agendamento manual pelo painel do staff.
+ *
+ * Diferente da reserva pública, não aplica a janela de 60 dias nem a
+ * antecedência mínima de 4h: o dono pode encaixar horários do dia. Ainda
+ * respeita funcionamento da clínica, duração do serviço, agendamentos ativos
+ * e bloqueios. O registro nasce como `confirmed`.
+ *
+ * @param {{ serviceId: string, appointmentDate: string, startTime: string, customerName: string, customerPhone: string, notes?: string }} input
+ * @returns {Promise<{ data: object|null, error: object|null }>}
+ */
+export async function createManualAppointment(input) {
+  const serviceId =
+    typeof input?.serviceId === 'string' ? input.serviceId.trim() : ''
+  const appointmentDate = input?.appointmentDate
+  const startTime = normalizeTime(input?.startTime)
+  const customerName =
+    typeof input?.customerName === 'string' ? input.customerName.trim() : ''
+  const customerPhone =
+    typeof input?.customerPhone === 'string' ? input.customerPhone.trim() : ''
+  const notes = typeof input?.notes === 'string' ? input.notes.trim() : ''
+
+  if (!serviceId) {
+    return errorResult('VALIDATION_ERROR', 'Selecione um serviço.')
+  }
+
+  if (!isValidDate(appointmentDate)) {
+    return errorResult(
+      'INVALID_DATE',
+      'Informe uma data válida no formato AAAA-MM-DD.',
+    )
+  }
+
+  if (!startTime) {
+    return errorResult(
+      'INVALID_TIME',
+      'Informe um horário válido no formato HH:MM.',
+    )
+  }
+
+  if (customerName.length < 2 || customerName.length > 120) {
+    return errorResult(
+      'VALIDATION_ERROR',
+      'Informe o nome completo (entre 2 e 120 caracteres).',
+    )
+  }
+
+  if (customerPhone.length < 8 || customerPhone.length > 30) {
+    return errorResult(
+      'VALIDATION_ERROR',
+      'Informe um telefone válido com DDD (entre 8 e 30 caracteres).',
+    )
+  }
+
+  if (notes.length > 1000) {
+    return errorResult(
+      'VALIDATION_ERROR',
+      'As observações devem ter no máximo 1000 caracteres.',
+    )
+  }
+
+  if (appointmentDate < getClinicNow().date) {
+    return errorResult(
+      'DATE_OUT_OF_RANGE',
+      'Não é possível criar um agendamento em uma data passada.',
+    )
+  }
+
+  const businessClose = getBusinessCloseMinutes(appointmentDate)
+
+  if (businessClose === null) {
+    return errorResult(
+      'CLOSED_DAY',
+      'A clínica não atende aos domingos. Escolha outra data.',
+    )
+  }
+
+  let service = null
+
+  if (!supabase) {
+    service = mockServices.find(
+      (mockService) => mockService.id === serviceId && mockService.active,
+    )
+  } else {
+    const { data, error } = await supabase
+      .from('services')
+      .select('id, name, duration_minutes, price, active')
+      .eq('id', serviceId)
+      .eq('active', true)
+      .maybeSingle()
+
+    if (error) {
+      return {
+        data: null,
+        error: mapOwnerError(
+          error,
+          'Não foi possível validar o serviço selecionado.',
+        ),
+      }
+    }
+
+    service = data
+  }
+
+  if (!service) {
+    return errorResult(
+      'SERVICE_NOT_FOUND',
+      'O serviço selecionado não está disponível.',
+    )
+  }
+
+  const startMinutes = timeToMinutes(startTime)
+  const endMinutes = startMinutes + service.duration_minutes
+
+  if (
+    startMinutes < WEEKDAY_OPEN_MINUTES ||
+    endMinutes > businessClose
+  ) {
+    return errorResult(
+      'OUTSIDE_BUSINESS_HOURS',
+      'O horário escolhido está fora do funcionamento da clínica.',
+    )
+  }
+
+  const occupied = await fetchOccupiedSlots(appointmentDate)
+
+  if (occupied.error) {
+    return { data: null, error: occupied.error }
+  }
+
+  const hasConflict = occupied.data.some((slot) => {
+    const slotStart = timeToMinutes(slot.start_time)
+    const slotEnd = timeToMinutes(slot.end_time)
+    return rangesOverlap(startMinutes, endMinutes, slotStart, slotEnd)
+  })
+
+  if (hasConflict) {
+    return errorResult(
+      'SLOT_CONFLICT',
+      'Este horário está ocupado por um atendimento ou bloqueio. Escolha outro horário.',
+    )
+  }
+
+  const startsAt = minutesToTime(startMinutes)
+  const endsAt = minutesToTime(endMinutes)
+  const createdAt = new Date().toISOString()
+  const appointment = {
+    id: supabase
+      ? generateUuid()
+      : `demo-manual-${String(++mockSequence).padStart(3, '0')}`,
+    service_id: service.id,
+    appointment_date: appointmentDate,
+    start_time: startsAt,
+    end_time: endsAt,
+    customer_name: customerName,
+    customer_phone: customerPhone,
+    notes: notes || null,
+    status: 'confirmed',
+    created_at: createdAt,
+    service: {
+      id: service.id,
+      name: service.name,
+      duration_minutes: service.duration_minutes,
+      price: service.price,
+    },
+  }
+
+  const payload = {
+    id: appointment.id,
+    service_id: appointment.service_id,
+    appointment_date: appointment.appointment_date,
+    start_time: appointment.start_time,
+    end_time: appointment.end_time,
+    customer_name: appointment.customer_name,
+    customer_phone: appointment.customer_phone,
+    notes: appointment.notes,
+    status: appointment.status,
+  }
+
+  if (!supabase) {
+    mockAppointments.push(payload)
+    return { data: appointment, error: null }
+  }
+
+  const { error } = await supabase.from('appointments').insert(payload)
+
+  if (error) {
+    return {
+      data: null,
+      error: mapOwnerError(
+        error,
+        'Não foi possível criar o agendamento manual.',
+      ),
+    }
+  }
+
+  return { data: appointment, error: null }
+}
