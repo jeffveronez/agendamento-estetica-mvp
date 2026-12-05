@@ -87,6 +87,7 @@ Acesse **`#/login`** pelo link “Painel do dono” no rodapé. O painel em **`#
 - **Papel inválido:** se houver sessão válida sem papel `owner`/`staff`, o logout local é automático, o storage é limpo e a tela exibe **“Acesso restrito à equipe autorizada”**.
 - **Credenciais de teste:** card na tela de login com e-mail visível e botão **“Preencher credenciais de teste”**. Em demonstração, a conta é `demo@lumiere.local` (a senha é preenchida pelo botão). Em ambiente Supabase, configure `VITE_TEST_OWNER_EMAIL` e `VITE_TEST_OWNER_PASSWORD`.
 - **Fallback local:** botão secundário **“Entrar em modo demonstração local”** cria uma sessão owner em `sessionStorage`, preservada no reload da aba e apagada no logout.
+- **Recuperação de senha:** “Esqueci minha senha” abre um formulário em `#/login`; `requestPasswordReset(email)` usa `resetPasswordForEmail` e exibe feedback genérico de envio, com erros em português. No demo, informa que o envio exige Supabase. A tela de definição da nova senha após o link (`updateUser`) ainda é pendente.
 - **Segurança:** a senha é enviada direto ao Supabase Auth e não é armazenada pelo app. As variáveis `VITE_TEST_OWNER_*` são públicas no bundle; use apenas uma conta de teste/staging, nunca credenciais de produção.
 
 ## Painel do dono
@@ -107,7 +108,7 @@ Acesse **`#/login`** pelo link “Painel do dono” no rodapé. O painel em **`#
 O app é instalável e funciona offline após a primeira visita:
 
 - `public/manifest.webmanifest` — nome, escopo, `display: standalone`, cores, ícones any/maskable e atalhos para Agendar e Painel.
-- `public/sw.js` — cache `lumiere-estetica-v12` com pré-cache do shell e dos assets com hash, network-first para navegação, cache-first para estáticos e fallback offline.
+- `public/sw.js` — cache `lumiere-estetica-v13` com pré-cache do shell e dos assets com hash, network-first para navegação, cache-first para estáticos e fallback offline.
 - `public/icons/` — ícones 192, 512, maskable e apple-touch-icon.
 - `src/lib/registerServiceWorker.js` — registra o service worker **somente em produção** (`npm run build`/`preview`); o dev com HMR não é afetado.
 

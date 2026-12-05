@@ -3,6 +3,7 @@ import {
   AlertCircle,
   ArrowLeft,
   CalendarDays,
+  CheckCircle2,
   Eye,
   EyeOff,
   KeyRound,
@@ -68,10 +69,131 @@ function AuthAside() {
   )
 }
 
+function PasswordResetPanel({
+  isDemoMode,
+  email,
+  sent,
+  error,
+  isSubmitting,
+  onEmailChange,
+  onSubmit,
+  onBack,
+}) {
+  return (
+    <div>
+      <p className="text-[0.65rem] font-medium tracking-[0.22em] text-gold uppercase">
+        Recuperação de acesso
+      </p>
+      <h1 className="mt-3 font-display text-4xl leading-tight text-ink">
+        Vamos recuperar seu acesso.
+      </h1>
+      <p className="mt-3 max-w-sm text-sm leading-relaxed text-muted">
+        Informe o e-mail cadastrado para receber um link de redefinição de
+        senha.
+      </p>
+
+      {isDemoMode ? (
+        <div className="mt-6 rounded-2xl border border-gold/40 bg-gold-soft/30 p-4 text-sm leading-relaxed text-emerald-deep">
+          A recuperação por e-mail está disponível quando o Supabase está
+          configurado. No modo demonstração, volte e use as credenciais de teste
+          para acessar o painel.
+        </div>
+      ) : sent ? (
+        <div
+          role="status"
+          className="mt-6 flex items-start gap-3 rounded-2xl border border-emerald-soft bg-emerald-soft/40 p-4 text-sm text-emerald-deep"
+        >
+          <CheckCircle2
+            className="mt-0.5 size-4 shrink-0"
+            aria-hidden="true"
+          />
+          <div>
+            <p className="font-medium">Solicitação registrada.</p>
+            <p className="mt-1 leading-relaxed">
+              Se existir uma conta com esse e-mail, enviaremos um link para
+              redefinir a senha. Verifique a caixa de entrada e o spam.
+            </p>
+          </div>
+        </div>
+      ) : (
+        <>
+          {error && (
+            <div
+              role="alert"
+              className="mt-6 flex items-start gap-3 rounded-2xl border border-red-200 bg-red-50/60 p-4 text-sm text-red-800"
+            >
+              <AlertCircle
+                className="mt-0.5 size-4 shrink-0"
+                aria-hidden="true"
+              />
+              <p className="leading-relaxed">{error.message}</p>
+            </div>
+          )}
+
+          <form onSubmit={onSubmit} noValidate className="mt-6 space-y-5">
+            <div>
+              <label
+                htmlFor="reset-email"
+                className="text-xs font-medium tracking-[0.12em] text-muted uppercase"
+              >
+                E-mail
+              </label>
+              <div className="relative mt-2">
+                <Mail
+                  className="pointer-events-none absolute top-1/2 left-4 size-4 -translate-y-1/2 text-muted"
+                  aria-hidden="true"
+                />
+                <input
+                  id="reset-email"
+                  type="email"
+                  inputMode="email"
+                  autoComplete="email"
+                  value={email}
+                  onChange={(event) => onEmailChange(event.target.value)}
+                  disabled={isSubmitting}
+                  placeholder="voce@lumiere.com"
+                  className={`${inputClasses} pl-11`}
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={isSubmitting}
+              className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-emerald-deep px-6 py-3 text-sm font-medium text-ivory transition-colors hover:bg-emerald-mid disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {isSubmitting ? (
+                <LoaderCircle
+                  className="size-4 animate-spin"
+                  aria-hidden="true"
+                />
+              ) : (
+                <Mail className="size-4" aria-hidden="true" />
+              )}
+              {isSubmitting ? 'Enviando...' : 'Enviar link de recuperação'}
+            </button>
+          </form>
+        </>
+      )}
+
+      <button
+        type="button"
+        onClick={onBack}
+        disabled={isSubmitting}
+        className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-full border border-sand bg-white px-6 py-3 text-sm font-medium text-ink transition-colors hover:bg-cream disabled:opacity-50"
+      >
+        <ArrowLeft className="size-4" aria-hidden="true" />
+        Voltar para o login
+      </button>
+    </div>
+  )
+}
+
 export default function Login() {
   const {
     isDemoMode,
     signIn,
+    requestPasswordReset,
     signInDemo,
     accessNotice,
     clearAccessNotice,
@@ -83,6 +205,11 @@ export default function Login() {
   const [error, setError] = useState(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [testFilled, setTestFilled] = useState(false)
+  const [isResetMode, setIsResetMode] = useState(false)
+  const [resetEmail, setResetEmail] = useState('')
+  const [resetSent, setResetSent] = useState(false)
+  const [resetError, setResetError] = useState(null)
+  const [isResetSubmitting, setIsResetSubmitting] = useState(false)
 
   const configuredTestEmail = (
     import.meta.env.VITE_TEST_OWNER_EMAIL ?? ''
@@ -106,6 +233,59 @@ export default function Login() {
     setShowPassword(false)
     setTestFilled(true)
     clearAlerts()
+  }
+
+  function openReset() {
+    setResetEmail(email)
+    setResetError(null)
+    setResetSent(false)
+    setIsResetMode(true)
+    setError(null)
+    if (accessNotice) clearAccessNotice()
+  }
+
+  function closeReset() {
+    if (isResetSubmitting) return
+
+    setIsResetMode(false)
+    setResetError(null)
+    setResetSent(false)
+  }
+
+  async function handleResetSubmit(event) {
+    event.preventDefault()
+
+    if (isResetSubmitting) return
+
+    const trimmedEmail = resetEmail.trim()
+
+    if (!trimmedEmail || !trimmedEmail.includes('@')) {
+      setResetError({ message: 'Informe um e-mail válido.' })
+      return
+    }
+
+    setIsResetSubmitting(true)
+    setResetError(null)
+
+    try {
+      const { error: resetAuthError } = await requestPasswordReset(
+        trimmedEmail,
+      )
+
+      if (resetAuthError) {
+        setResetError(resetAuthError)
+        return
+      }
+
+      setResetSent(true)
+    } catch {
+      setResetError({
+        message:
+          'Não foi possível solicitar a recuperação agora. Tente novamente em instantes.',
+      })
+    } finally {
+      setIsResetSubmitting(false)
+    }
   }
 
   async function goToDashboard() {
@@ -210,6 +390,22 @@ export default function Login() {
           <AuthAside />
 
           <div className="p-6 sm:p-10">
+            {isResetMode ? (
+              <PasswordResetPanel
+                isDemoMode={isDemoMode}
+                email={resetEmail}
+                sent={resetSent}
+                error={resetError}
+                isSubmitting={isResetSubmitting}
+                onEmailChange={(value) => {
+                  setResetEmail(value)
+                  if (resetError) setResetError(null)
+                }}
+                onSubmit={handleResetSubmit}
+                onBack={closeReset}
+              />
+            ) : (
+              <>
             <p className="text-[0.65rem] font-medium tracking-[0.22em] text-gold uppercase">
               Área da clínica
             </p>
@@ -407,6 +603,17 @@ export default function Login() {
                 </div>
               </div>
 
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={openReset}
+                  disabled={isSubmitting}
+                  className="text-xs font-medium text-emerald-deep underline-offset-4 transition-colors hover:text-emerald-mid hover:underline disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  Esqueci minha senha
+                </button>
+              </div>
+
               <button
                 type="submit"
                 disabled={isSubmitting}
@@ -439,6 +646,8 @@ export default function Login() {
               Acesso exclusivo da equipe autorizada. Suas credenciais não são
               armazenadas por este app.
             </p>
+              </>
+            )}
           </div>
         </div>
       </main>

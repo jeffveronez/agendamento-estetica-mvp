@@ -4,7 +4,7 @@
 
 **Última atualização:** 05/12/2026
 **Versão:** 0.10.0 — catálogo de serviços e agendamento manual
-**Status:** landing, reserva, painel e PWA validados; catálogo editável, resumo esclarecido, proteção local contra abuso na reserva pública, criação manual e ação de no-show no painel. Aplicação do schema no Supabase real e teste com uma conta staff real ainda pendentes.
+**Status:** landing, reserva, painel e PWA validados; catálogo editável, resumo esclarecido, proteção local contra abuso na reserva pública, criação manual, ação de no-show e recuperação de senha inicial no login. Aplicação do schema no Supabase real e teste com uma conta staff real ainda pendentes.
 
 ---
 
@@ -364,16 +364,18 @@ O painel base está disponível em **`#/painel`** (link “Painel do dono” no 
 - **Bloqueios sem schema:** se a consulta a `schedule_blocks` falhar (ex.: schema antigo), a agenda continua carregando e exibe um aviso com a mensagem `SCHEMA_NOT_READY`.
 - **Consulta de bloqueios:** usa `select('*')` e apenas `.order('block_date', { ascending: true })` no servidor; o desempate por `start_time` é feito no cliente. Isso evita projeções/ordenações frágeis que geravam HTTP 400 no PostgREST.
 
-**Ainda pendente:** recuperação de senha, lista de clientes, no-show e relatórios. O schema é single-clinic; o acesso de staff é global nesta fase, não por `clinic_id`.
+**Ainda pendente:** tela de definição de nova senha após o link de recuperação (`updateUser`), lista de clientes, no-show e relatórios. O schema é single-clinic; o acesso de staff é global nesta fase, não por `clinic_id`.
 
 ### 4.6 Autenticação e login
 
-- **Contexto centralizado:** `AuthContext.jsx` contém o `AuthProvider`; `authContext.js` contém o `createContext`, os helpers puros e as constantes de teste. O `useAuth()` expõe `user`, `session`, `role`, `isLoading`, `isAuthenticated`, `isOwnerOrStaff`, `isStaff` (alias), `isDemoMode`, `accessNotice`, `clearAccessNotice`, `signIn`, `signInDemo` e `signOut`.
+- **Contexto centralizado:** `AuthContext.jsx` contém o `AuthProvider`; `authContext.js` contém o `createContext`, os helpers puros e as constantes de teste. O `useAuth()` expõe `user`, `session`, `role`, `isLoading`, `isAuthenticated`, `isOwnerOrStaff`, `isStaff` (alias), `isDemoMode`, `accessNotice`, `clearAccessNotice`, `signIn`, `requestPasswordReset`, `signInDemo` e `signOut`.
 - **Helpers de validação:** `isAuthenticated(session)` exige `session.user`; `isOwnerOrStaff(user)` lê **exclusivamente** `user.app_metadata.role` e aceita `owner`/`staff`. `user_metadata` não concede acesso.
 - **Sessão:** no modo Supabase, o provider hidrata com `supabase.auth.getSession()` e acompanha `supabase.auth.onAuthStateChange` (login, logout, refresh/expiração). O `App` normaliza `#login`/`#/login/` para `#/login` e `#painel`/`#/painel/` para `#/painel` com `history.replaceState`, sem recarregar.
 - **Papel inválido:** se a sessão existe mas o papel não é `owner`/`staff`, o provider descarta a sessão, executa logout local (mesmo sem rede), define `accessNotice` como **“Acesso restrito à equipe autorizada”** e redireciona a guarda para `#/login`. A mensagem exata é exibida na tela de login.
 - **Guarda de rota:** `StaffRoute` envolve `#/painel`, não renderiza o painel sem sessão + papel exigido e redireciona para `#/login`; enquanto verifica, mostra `AuthLoadingScreen`. `#/login` com sessão staff redireciona ao painel.
 - **Login real:** tela `Login.jsx` com e-mail/senha via `signInWithPassword`, mostrar/ocultar senha, loading e erros para credenciais inválidas, e-mail não confirmado, excesso de tentativas e rede.
+- **Recuperação de senha:** link **“Esqueci minha senha”** abre o modo de recuperação em `#/login`; `requestPasswordReset(email)` chama `supabase.auth.resetPasswordForEmail` com `redirectTo` para a raiz atual. O sucesso é genérico (“se existir uma conta…”) para não revelar cadastro; excesso de solicitações, rede, e-mail inválido e erro genérico têm mensagens em português. No modo demonstração, a tela informa que o envio exige Supabase e orienta usar as credenciais de teste.
+  - **Pendência:** o link do e-mail ainda retorna à raiz sem tela para definir a nova senha; falta implementar a etapa com `supabase.auth.updateUser({ password })`.
 - **Credenciais de teste:** card “Credenciais de teste” com e-mail visível e botão **“Preencher credenciais de teste”**; a senha é preenchida pelo botão, sem ser exibida. Em demonstração, a conta ativa é `demo@lumiere.local`; em ambiente Supabase, o card só aparece se `VITE_TEST_OWNER_EMAIL` e `VITE_TEST_OWNER_PASSWORD` estiverem definidos. Sem eles, a tela informa que as credenciais não estão configuradas.
 - **Fallback local:** botão secundário **“Entrar em modo demonstração local”** cria uma sessão em `sessionStorage` com papel owner simulado, sobrevive ao reload da aba e é apagada no logout.
 - **Modo demonstração:** o formulário também aceita as credenciais de teste locais; credenciais diferentes orientam a usar o card ou o botão de demonstração.
@@ -457,16 +459,26 @@ cp .env.example .env.local
   - requisições cross-origin e rotas `/rest/`, `/auth/` e `/storage/` não são interceptadas nem cacheadas;
   - no `activate`, versões antigas do cache são removidas.
 - **Registro:** `src/lib/registerServiceWorker.js`, chamado em `main.jsx`, registra apenas em produção (`import.meta.env.PROD`). O modo dev com HMR não recebe service worker; falhas de registro são silenciosas.
-- **Versão do cache:** `lumiere-estetica-v12`. Incremente ao mudar a estratégia de cache, os ícones ou o shell.
+- **Versão do cache:** `lumiere-estetica-v13`. Incremente ao mudar a estratégia de cache, os ícones ou o shell.
 - **Instalação:** no Android/Chrome, menu → “Instalar app”; no desktop Chrome/Edge, ícone de instalação na barra de endereços; no iPhone/iPad, Safari → Compartilhar → “Adicionar à Tela de Início”. Requer HTTPS (ou `localhost`).
 - **Offline:** depois da primeira visita, landing, agendamento, login, painel e assets ficam disponíveis. Em modo demonstração é possível autenticar com um clique e usar o painel offline; fontes do Google e APIs do Supabase continuam dependendo de rede.
 - **Atalhos:** o manifesto oferece “Agendar horário” (`/#agendar`) e “Painel do dono” (`/#/painel`).
 - **Limites desta etapa:** sem push notifications, background sync ou aviso de nova versão; deployments devem ser na raiz do domínio (paths absolutos).
-- **Validação:** Chrome reportou `installabilityErrors: []`; manifest e ícones responderam 200; service worker ativado com cache v12; reload offline serviu login com card de credenciais, painel semanal, catálogo de serviços, bloqueio seed e criação de bloqueio no modo demonstração a partir do cache.
+- **Validação:** Chrome reportou `installabilityErrors: []`; manifest e ícones responderam 200; service worker ativado com cache v13; reload offline serviu login com card de credenciais, painel semanal, catálogo de serviços, bloqueio seed e criação de bloqueio no modo demonstração a partir do cache.
 
 ---
 
 ## 8. Histórico inicial
+
+### 2026-12-05 — recuperação de senha no login
+
+- Adicionado o link “Esqueci minha senha” e o modo de recuperação em `#/login`.
+- Criado `requestPasswordReset(email)` no AuthContext, usando `supabase.auth.resetPasswordForEmail` com redirecionamento para a raiz atual.
+- Sucesso genérico para evitar enumeração de contas; tratamento de rate limit, rede e e-mail inválido em português.
+- No modo demonstração, a recuperação informa que o envio exige Supabase e orienta usar as credenciais de teste.
+- Login normal, credenciais de teste, roles e guarda de rota preservados; layout validado em 320/390/1440.
+- PWA atualizado para cache v13.
+- **Pendência:** tela de definição da nova senha após o link do e-mail (`supabase.auth.updateUser`).
 
 ### 2026-12-05 — ação de no-show no painel
 
@@ -635,7 +647,7 @@ cp .env.example .env.local
 7. **Deploy:** Vercel/Netlify com as variáveis configuradas no painel do provedor.
 8. **Notificações:** e-mail transacional de confirmação e lembrete (pós-MVP).
 9. **PWA avançado:** screenshots para instalação mais rica e push notifications (pós-MVP).
-10. **Performance:** avaliar code-splitting do bundle em modo Supabase (build atual ~603 kB minificado, ~162 kB gzip) para reduzir o tempo de primeira carga.
+10. **Performance:** avaliar code-splitting do bundle em modo Supabase (build atual ~609 kB minificado, ~163 kB gzip) para reduzir o tempo de primeira carga.
 
 ---
 

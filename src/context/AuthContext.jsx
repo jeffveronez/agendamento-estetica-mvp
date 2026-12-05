@@ -53,6 +53,55 @@ async function discardLocalSupabaseSession() {
   }
 }
 
+function mapPasswordResetError(error) {
+  const message = (error?.message ?? '').toLowerCase()
+  const status = error?.status
+
+  if (
+    status === 429 ||
+    message.includes('too many') ||
+    message.includes('rate limit') ||
+    message.includes('security purposes')
+  ) {
+    return {
+      code: 'TOO_MANY_REQUESTS',
+      message:
+        'Muitas solicitações de recuperação. Aguarde alguns minutos e tente novamente.',
+    }
+  }
+
+  if (
+    message.includes('failed to fetch') ||
+    message.includes('network') ||
+    message.includes('fetch')
+  ) {
+    return {
+      code: 'NETWORK_ERROR',
+      message:
+        'Não foi possível conectar. Verifique sua internet e tente novamente.',
+    }
+  }
+
+  if (message.includes('invalid email') || message.includes('email address')) {
+    return {
+      code: 'INVALID_EMAIL',
+      message: 'Informe um e-mail válido para receber o link.',
+    }
+  }
+
+  return {
+    code: 'RESET_ERROR',
+    message:
+      'Não foi possível solicitar a recuperação agora. Tente novamente em instantes.',
+  }
+}
+
+function getPasswordResetRedirectUrl() {
+  if (typeof window === 'undefined') return undefined
+
+  return `${window.location.origin}${window.location.pathname}`
+}
+
 function mapAuthError(error, fallbackMessage) {
   const message = (error?.message ?? '').toLowerCase()
   const status = error?.status
@@ -220,6 +269,50 @@ export function AuthProvider({ children }) {
     }
   }
 
+  async function requestPasswordReset(email) {
+    if (!supabase) {
+      return {
+        error: {
+          code: 'DEMO_MODE',
+          message:
+            'A recuperação de senha está disponível apenas com o Supabase configurado. No modo demonstração, use as credenciais de teste.',
+        },
+      }
+    }
+
+    const trimmedEmail = typeof email === 'string' ? email.trim() : ''
+
+    if (!trimmedEmail || !trimmedEmail.includes('@')) {
+      return {
+        error: {
+          code: 'INVALID_EMAIL',
+          message: 'Informe um e-mail válido para receber o link.',
+        },
+      }
+    }
+
+    try {
+      const { error } = await supabase.auth.resetPasswordForEmail(
+        trimmedEmail,
+        { redirectTo: getPasswordResetRedirectUrl() },
+      )
+
+      if (error) {
+        return { error: mapPasswordResetError(error) }
+      }
+
+      return { error: null }
+    } catch {
+      return {
+        error: {
+          code: 'NETWORK_ERROR',
+          message:
+            'Não foi possível conectar. Verifique sua internet e tente novamente.',
+        },
+      }
+    }
+  }
+
   async function signInDemo() {
     if (isSupabaseConfigured) {
       return {
@@ -269,6 +362,7 @@ export function AuthProvider({ children }) {
         accessNotice,
         clearAccessNotice: () => setAccessNotice(null),
         signIn,
+        requestPasswordReset,
         signInDemo,
         signOut,
       }}
