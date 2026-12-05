@@ -3,6 +3,7 @@ import {
   Check,
   CheckCircle2,
   LoaderCircle,
+  UserX,
   X,
 } from 'lucide-react'
 import { formatDuration, formatPrice } from '../../lib/format'
@@ -34,6 +35,13 @@ const ACTIONS_BY_STATUS = {
       tone: 'primary',
     },
     {
+      status: 'no_show',
+      label: 'Não compareceu',
+      loadingLabel: 'Registrando...',
+      icon: UserX,
+      tone: 'warning',
+    },
+    {
       status: 'cancelled',
       label: 'Cancelar',
       loadingLabel: 'Cancelando...',
@@ -48,9 +56,15 @@ function formatTime(value) {
 }
 
 function actionClasses(tone) {
-  return tone === 'danger'
-    ? 'border-red-200 bg-white text-red-700 hover:bg-red-50'
-    : 'border-emerald-deep bg-emerald-deep text-ivory hover:bg-emerald-mid'
+  if (tone === 'danger') {
+    return 'border-red-200 bg-white text-red-700 hover:bg-red-50'
+  }
+
+  if (tone === 'warning') {
+    return 'border-gold/40 bg-gold-soft/40 text-emerald-deep hover:bg-gold-soft/70'
+  }
+
+  return 'border-emerald-deep bg-emerald-deep text-ivory hover:bg-emerald-mid'
 }
 
 export default function AppointmentCard({

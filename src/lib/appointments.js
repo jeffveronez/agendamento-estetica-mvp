@@ -193,7 +193,7 @@ function generateUuid() {
   })
 }
 
-const OWNER_STATUS_OPTIONS = ['confirmed', 'completed', 'cancelled']
+const OWNER_STATUS_OPTIONS = ['confirmed', 'completed', 'cancelled', 'no_show']
 
 function mapOwnerError(error, fallbackMessage) {
   if (error?.code === '42501') {

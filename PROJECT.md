@@ -4,7 +4,7 @@
 
 **Última atualização:** 05/12/2026
 **Versão:** 0.10.0 — catálogo de serviços e agendamento manual
-**Status:** landing, reserva, painel e PWA validados; catálogo editável, resumo esclarecido, proteção local contra abuso na reserva pública e criação manual de agendamento no painel. Aplicação do schema no Supabase real e teste com uma conta staff real ainda pendentes.
+**Status:** landing, reserva, painel e PWA validados; catálogo editável, resumo esclarecido, proteção local contra abuso na reserva pública, criação manual e ação de no-show no painel. Aplicação do schema no Supabase real e teste com uma conta staff real ainda pendentes.
 
 ---
 
@@ -350,8 +350,9 @@ O painel base está disponível em **`#/painel`** (link “Painel do dono” no 
 - **Lista do dia:** horário de início/fim, cliente, telefone, serviço, duração, preço, observações e badge de status.
 - **Gestão de status:** ações contextuais:
   - `pending` → **Confirmar** (`confirmed`) ou **Cancelar** (`cancelled`);
-  - `confirmed` → **Concluir** (`completed`) ou **Cancelar**;
+  - `confirmed` → **Concluir** (`completed`), **Não compareceu** (`no_show`) ou **Cancelar**;
   - `completed`, `cancelled` e `no_show` são somente leitura nesta base.
+  - O no-show usa o mesmo bloqueio de duplo clique dos demais status; `no_show` permanece fora da contagem ativa, da receita e do indicador semanal.
 - **Feedback:** botão com spinner e bloqueio durante a atualização; mensagem de sucesso no card e erro amigável; indicadores são recalculados na hora.
 - **Dados:** `listAppointmentsByDate(date)` e `updateAppointmentStatus(id, status)` em `src/lib/appointments.js` reutilizam o Supabase quando configurado e o estado em memória no modo demonstração.
 - **Demonstração:** o seed do próximo dia útil aparece com 10:00 confirmado e 11:30 cancelado. Reservas feitas no fluxo do cliente nesta mesma sessão entram na agenda; alterações de status são simuladas.
@@ -456,16 +457,25 @@ cp .env.example .env.local
   - requisições cross-origin e rotas `/rest/`, `/auth/` e `/storage/` não são interceptadas nem cacheadas;
   - no `activate`, versões antigas do cache são removidas.
 - **Registro:** `src/lib/registerServiceWorker.js`, chamado em `main.jsx`, registra apenas em produção (`import.meta.env.PROD`). O modo dev com HMR não recebe service worker; falhas de registro são silenciosas.
-- **Versão do cache:** `lumiere-estetica-v11`. Incremente ao mudar a estratégia de cache, os ícones ou o shell.
+- **Versão do cache:** `lumiere-estetica-v12`. Incremente ao mudar a estratégia de cache, os ícones ou o shell.
 - **Instalação:** no Android/Chrome, menu → “Instalar app”; no desktop Chrome/Edge, ícone de instalação na barra de endereços; no iPhone/iPad, Safari → Compartilhar → “Adicionar à Tela de Início”. Requer HTTPS (ou `localhost`).
 - **Offline:** depois da primeira visita, landing, agendamento, login, painel e assets ficam disponíveis. Em modo demonstração é possível autenticar com um clique e usar o painel offline; fontes do Google e APIs do Supabase continuam dependendo de rede.
 - **Atalhos:** o manifesto oferece “Agendar horário” (`/#agendar`) e “Painel do dono” (`/#/painel`).
 - **Limites desta etapa:** sem push notifications, background sync ou aviso de nova versão; deployments devem ser na raiz do domínio (paths absolutos).
-- **Validação:** Chrome reportou `installabilityErrors: []`; manifest e ícones responderam 200; service worker ativado com cache v11; reload offline serviu login com card de credenciais, painel semanal, catálogo de serviços, bloqueio seed e criação de bloqueio no modo demonstração a partir do cache.
+- **Validação:** Chrome reportou `installabilityErrors: []`; manifest e ícones responderam 200; service worker ativado com cache v12; reload offline serviu login com card de credenciais, painel semanal, catálogo de serviços, bloqueio seed e criação de bloqueio no modo demonstração a partir do cache.
 
 ---
 
 ## 8. Histórico inicial
+
+### 2026-12-05 — ação de no-show no painel
+
+- Habilitada a transição `confirmed → no_show` com o botão **“Não compareceu”** no card do agendamento.
+- O status usa o mesmo bloqueio de duplo clique (`updatingId`) e exibe badge “Não compareceu”; depois da ação, o card fica somente leitura.
+- `no_show` permanece fora de `activeCount`, da receita e do ponto semanal, e libera o horário em `busy_slots`.
+- Nenhuma alteração de schema, cálculo de receita, contagem ativa, faixa semanal ou fluxo público.
+- Validado em modo demonstração: cards, faixa semanal e slot público liberado; responsividade em 320/390/1440.
+- PWA atualizado para cache v12.
 
 ### 2026-12-05 — agendamento manual no painel
 

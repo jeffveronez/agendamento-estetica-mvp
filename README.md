@@ -96,7 +96,7 @@ Acesse **`#/login`** pelo link “Painel do dono” no rodapé. O painel em **`#
 - **Visão semanal:** faixa Seg–Dom com dia selecionado, dia atual e ponto nos dias com agendamentos ativos. A semana é carregada em uma única consulta e a troca de dia dentro dela é instantânea; ao cruzar a semana, os dados são recarregados.
 - **Catálogo:** seção “Serviços da clínica” para listar, criar e editar nome, duração, preço e status. Serviços com histórico são desativados, não apagados; a mudança reflete no agendamento público.
 - **Agendamento manual:** botão “Novo agendamento” abre um formulário inline com data, serviço, horário, nome, telefone e observações. O registro entra como confirmado e respeita atendimentos ativos e bloqueios; a agenda e os cards são atualizados na sequência.
-- **Status:** confirmar, concluir ou cancelar conforme o estado atual, com spinner, bloqueio de duplo clique, mensagem de sucesso e erro amigável.
+- **Status:** confirmar, concluir, marcar **Não compareceu** (`no_show`) ou cancelar conforme o estado atual, com spinner, bloqueio de duplo clique, mensagem de sucesso e erro amigável. Após o no-show, o card fica somente leitura e o horário é liberado.
 - **Bloqueios:** botão **“Bloquear horário”** abre um formulário com data, início, fim e motivo opcional, além dos atalhos “Intervalo / Almoço” e “Manutenção”. O bloqueio aparece na agenda com badge **“Bloqueado”**, estilo tracejado e botão **“Desbloquear”**.
 - **Integração com a agenda:** bloqueios entram em `busy_slots` e os slots correspondentes ficam “Ocupado” no fluxo público. Triggers no banco rejeitam reservas sobre bloqueios e bloqueios sobre atendimentos ativos.
 - **Modo demonstração:** data inicial no próximo dia útil, com agendamentos e bloqueio de exemplo; novas reservas e bloqueios da sessão aparecem na agenda.
@@ -107,7 +107,7 @@ Acesse **`#/login`** pelo link “Painel do dono” no rodapé. O painel em **`#
 O app é instalável e funciona offline após a primeira visita:
 
 - `public/manifest.webmanifest` — nome, escopo, `display: standalone`, cores, ícones any/maskable e atalhos para Agendar e Painel.
-- `public/sw.js` — cache `lumiere-estetica-v11` com pré-cache do shell e dos assets com hash, network-first para navegação, cache-first para estáticos e fallback offline.
+- `public/sw.js` — cache `lumiere-estetica-v12` com pré-cache do shell e dos assets com hash, network-first para navegação, cache-first para estáticos e fallback offline.
 - `public/icons/` — ícones 192, 512, maskable e apple-touch-icon.
 - `src/lib/registerServiceWorker.js` — registra o service worker **somente em produção** (`npm run build`/`preview`); o dev com HMR não é afetado.
 
