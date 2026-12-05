@@ -74,7 +74,7 @@ A seção **`#agendar`** (todos os CTAs da landing apontam para ela) implementa 
 1. **Serviço:** busca os serviços ativos com `listActiveServices()` e exibe nome, duração em minutos e preço em BRL.
 2. **Data e horário:** permite escolher uma data entre hoje e 60 dias; consulta `getOccupiedSlots(date)` e gera inícios de 30 em 30 min. Slots que não cabem na duração, que conflitam com outro atendimento ou que não respeitam as 4h de antecedência ficam indisponíveis; domingos mostram a clínica fechada.
 3. **Dados:** nome, telefone/WhatsApp e observações opcionais, com validação e mensagens acessíveis.
-4. **Confirmação:** envia via `createAppointment()` com estado de carregamento; trata `SLOT_CONFLICT` oferecendo outro horário e recarregando a agenda; ao concluir, mostra resumo, status “Aguardando confirmação” e código da solicitação.
+4. **Confirmação:** envia via `createAppointment()` com estado de carregamento, `submitLockRef` contra duplo envio, campos desabilitados e `aria-busy`; trata `SLOT_CONFLICT`, distingue falhas de conexão/servidor e recarrega a agenda quando necessário; ao concluir, mostra resumo, status “Aguardando confirmação” e código da solicitação.
 
 Em modo demonstração, uma reserva de exemplo às 10:00 permite testar o bloqueio de slots. A confirmação avisa que a reserva existe apenas na sessão. Com Supabase configurado, a reserva é gravada como `pending` e protegida por RLS.
 
@@ -108,7 +108,7 @@ Acesse **`#/login`** pelo link “Painel do dono” no rodapé. O painel em **`#
 O app é instalável e funciona offline após a primeira visita:
 
 - `public/manifest.webmanifest` — nome, escopo, `display: standalone`, cores, ícones any/maskable e atalhos para Agendar e Painel.
-- `public/sw.js` — cache `lumiere-estetica-v14` com pré-cache do shell e dos assets com hash, network-first para navegação, cache-first para estáticos e fallback offline.
+- `public/sw.js` — cache `lumiere-estetica-v15` com pré-cache do shell e dos assets com hash, network-first para navegação, cache-first para estáticos e fallback offline.
 - `public/icons/` — ícones 192, 512, maskable e apple-touch-icon.
 - `src/lib/registerServiceWorker.js` — registra o service worker **somente em produção** (`npm run build`/`preview`); o dev com HMR não é afetado.
 

@@ -4,7 +4,7 @@
 
 **Última atualização:** 05/12/2026
 **Versão:** 0.10.0 — catálogo de serviços e agendamento manual
-**Status:** landing, reserva, painel e PWA validados; catálogo editável, resumo esclarecido, proteção local contra abuso na reserva pública, criação manual, ação de no-show e recuperação completa de senha no login. Aplicação do schema no Supabase real e teste com uma conta staff real ainda pendentes.
+**Status:** landing, reserva, painel e PWA validados; catálogo editável, resumo esclarecido, proteção local contra abuso e resiliência de envio na reserva pública, criação manual, ação de no-show e recuperação completa de senha no login. Aplicação do schema no Supabase real e teste com uma conta staff real ainda pendentes.
 
 ---
 
@@ -311,6 +311,7 @@ O fluxo está implementado na seção `#agendar` da landing, em `src/components/
 - **Formulário:** valida nome (2–120), telefone (8–30) e observações (até 1000) no cliente; os campos têm labels, `aria-invalid` e mensagens associadas. O envio usa `createAppointment()` com estado “Confirmando...” e bloqueio de duplo clique.
 - **Erros amigáveis:** `SLOT_CONFLICT` mostra “Esse horário acabou de ser reservado” e oferece “Escolher outro horário”, voltando à etapa 2 e recarregando a agenda. Erros de serviço, janela, antecedência, validação, permissão e rede também têm mensagens claras e ações de recuperação quando aplicável.
 - **Proteção inicial contra abuso:** honeypot visualmente oculto (`website`) no formulário, cooldown local de 15 segundos entre reservas bem-sucedidas e limite de 3 reservas por 10 minutos (chave `lumiere:public-booking-submissions` no `localStorage`). As mensagens são em português e o primeiro agendamento/fluxo demo seguem normais. É uma proteção client-side/best-effort; rate limit/captcha no servidor permanecem pendentes.
+- **Resiliência do envio:** `submitLockRef` bloqueia duplo envio imediatamente, antes do próximo render; `createAppointment` encapsula falhas lançadas e devolve `NETWORK_ERROR`/`SERVER_ERROR`. Erros de fetch também são mapeados para `NETWORK_ERROR`. Durante o envio, os campos ficam desabilitados e o formulário usa `aria-busy`, com títulos distintos **“Falha de conexão”** e **“Falha no servidor”**. Honeypot, cooldown e rate limit são preservados.
 - **Confirmação:** exibe status “Aguardando confirmação”, resumo com serviço, data, horário, duração, total, cliente e observações, além de um código curto da solicitação. Permite fazer outro agendamento ou voltar ao início.
 - **Acessibilidade:** stepper com `aria-current`, foco no título de cada etapa, `aria-live` para mudança de etapa/confirmação, slots com `aria-pressed` e `disabled`.
 - **Responsividade:** uma coluna no mobile e duas na etapa 3 em desktop; sem overflow horizontal em 320, 390 e 1440 px. No mobile, o resumo da etapa 3 aparece antes do formulário.
@@ -463,16 +464,25 @@ cp .env.example .env.local
   - requisições cross-origin e rotas `/rest/`, `/auth/` e `/storage/` não são interceptadas nem cacheadas;
   - no `activate`, versões antigas do cache são removidas.
 - **Registro:** `src/lib/registerServiceWorker.js`, chamado em `main.jsx`, registra apenas em produção (`import.meta.env.PROD`). O modo dev com HMR não recebe service worker; falhas de registro são silenciosas.
-- **Versão do cache:** `lumiere-estetica-v14`. Incremente ao mudar a estratégia de cache, os ícones ou o shell.
+- **Versão do cache:** `lumiere-estetica-v15`. Incremente ao mudar a estratégia de cache, os ícones ou o shell.
 - **Instalação:** no Android/Chrome, menu → “Instalar app”; no desktop Chrome/Edge, ícone de instalação na barra de endereços; no iPhone/iPad, Safari → Compartilhar → “Adicionar à Tela de Início”. Requer HTTPS (ou `localhost`).
 - **Offline:** depois da primeira visita, landing, agendamento, login, painel e assets ficam disponíveis. Em modo demonstração é possível autenticar com um clique e usar o painel offline; fontes do Google e APIs do Supabase continuam dependendo de rede.
 - **Atalhos:** o manifesto oferece “Agendar horário” (`/#agendar`) e “Painel do dono” (`/#/painel`).
 - **Limites desta etapa:** sem push notifications, background sync ou aviso de nova versão; deployments devem ser na raiz do domínio (paths absolutos).
-- **Validação:** Chrome reportou `installabilityErrors: []`; manifest e ícones responderam 200; service worker ativado com cache v14; reload offline serviu login com card de credenciais, painel semanal, catálogo de serviços, bloqueio seed e criação de bloqueio no modo demonstração a partir do cache.
+- **Validação:** Chrome reportou `installabilityErrors: []`; manifest e ícones responderam 200; service worker ativado com cache v15; reload offline serviu login com card de credenciais, painel semanal, catálogo de serviços, bloqueio seed e criação de bloqueio no modo demonstração a partir do cache.
 
 ---
 
 ## 8. Histórico inicial
+
+### 2026-12-05 — resiliência da reserva pública
+
+- Adicionado `submitLockRef` para bloquear duplo envio antes do próximo render, com liberação no `finally`.
+- `createAppointment` passou a capturar exceções e devolver `NETWORK_ERROR`/`SERVER_ERROR`; `mapDatabaseError` reconhece falhas de fetch/network.
+- Campos de nome, telefone e observações ficam desabilitados durante o envio; formulário recebe `aria-busy`.
+- Mensagens distintas para falha de conexão e falha no servidor; `SLOT_CONFLICT`, honeypot, cooldown e rate limit preservados.
+- Validado com Supabase simulado: dois `requestSubmit()` geraram um único POST e erro de rede exibiu mensagem clara; fluxo demo normal confirmado em 1440 px e sem overflow em 320/390.
+- PWA atualizado para cache v15.
 
 ### 2026-12-05 — redefinição de senha completa no login
 
@@ -662,7 +672,7 @@ cp .env.example .env.local
 7. **Deploy:** Vercel/Netlify com as variáveis configuradas no painel do provedor.
 8. **Notificações:** e-mail transacional de confirmação e lembrete (pós-MVP).
 9. **PWA avançado:** screenshots para instalação mais rica e push notifications (pós-MVP).
-10. **Performance:** avaliar code-splitting do bundle em modo Supabase (build atual ~618 kB minificado, ~165 kB gzip) para reduzir o tempo de primeira carga.
+10. **Performance:** avaliar code-splitting do bundle em modo Supabase (build atual ~619 kB minificado, ~165 kB gzip) para reduzir o tempo de primeira carga.
 
 ---
 

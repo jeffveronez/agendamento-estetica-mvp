@@ -140,6 +140,7 @@ export default function BookingSection() {
   const [appointment, setAppointment] = useState(null)
 
   const cardRef = useRef(null)
+  const submitLockRef = useRef(false)
 
   const selectedService =
     services.find((service) => service.id === selectedServiceId) ?? null
@@ -322,10 +323,34 @@ export default function BookingSection() {
     setSubmitError(null)
   }
 
+  function mapThrownSubmitError(error) {
+    const message = String(error?.message ?? '').toLowerCase()
+    const isNetworkError =
+      error?.name === 'TypeError' ||
+      message.includes('failed to fetch') ||
+      message.includes('network') ||
+      message.includes('load failed') ||
+      message.includes('fetch')
+
+    if (isNetworkError) {
+      return {
+        code: 'NETWORK_ERROR',
+        message:
+          'Não foi possível conectar ao servidor. Verifique sua internet e tente novamente.',
+      }
+    }
+
+    return {
+      code: 'SERVER_ERROR',
+      message:
+        'O servidor não conseguiu concluir o agendamento. Tente novamente em instantes.',
+    }
+  }
+
   async function handleSubmit(event) {
     event.preventDefault()
 
-    if (isSubmitting) return
+    if (isSubmitting || submitLockRef.current) return
 
     if (!selectedService || !date || !selectedTime) {
       setSubmitError({
@@ -365,6 +390,7 @@ export default function BookingSection() {
 
     setFieldErrors({})
     setSubmitError(null)
+    submitLockRef.current = true
     setIsSubmitting(true)
 
     try {
@@ -386,13 +412,10 @@ export default function BookingSection() {
       setAppointment(data)
       setStep(4)
       scrollToCard()
-    } catch {
-      setSubmitError({
-        code: 'DATABASE_ERROR',
-        message:
-          'Não foi possível concluir o agendamento agora. Tente novamente em instantes.',
-      })
+    } catch (error) {
+      setSubmitError(mapThrownSubmitError(error))
     } finally {
+      submitLockRef.current = false
       setIsSubmitting(false)
     }
   }

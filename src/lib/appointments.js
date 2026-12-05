@@ -255,6 +255,21 @@ function normalizeAppointmentRow(row) {
 }
 
 function mapDatabaseError(error, fallbackMessage) {
+  const message = String(error?.message ?? '').toLowerCase()
+
+  if (
+    error?.status === 0 ||
+    message.includes('failed to fetch') ||
+    message.includes('network') ||
+    message.includes('fetch')
+  ) {
+    return {
+      code: 'NETWORK_ERROR',
+      message:
+        'Não foi possível conectar. Verifique sua internet e tente novamente.',
+    }
+  }
+
   switch (error?.code) {
     case '23P01':
       return {
@@ -988,6 +1003,27 @@ export async function getOccupiedSlots(appointmentDate) {
  * @returns {Promise<{ data: object | null, error: { code: string, message: string } | null }>}
  */
 export async function createAppointment(input) {
+  try {
+    return await createAppointmentInternal(input)
+  } catch (error) {
+    const message = String(error?.message ?? '').toLowerCase()
+    const isNetworkError =
+      error?.name === 'TypeError' ||
+      message.includes('failed to fetch') ||
+      message.includes('network') ||
+      message.includes('load failed') ||
+      message.includes('fetch')
+
+    return errorResult(
+      isNetworkError ? 'NETWORK_ERROR' : 'SERVER_ERROR',
+      isNetworkError
+        ? 'Não foi possível conectar. Verifique sua internet e tente novamente.'
+        : 'O servidor não conseguiu concluir o agendamento. Tente novamente em instantes.',
+    )
+  }
+}
+
+async function createAppointmentInternal(input) {
   const serviceId = typeof input?.serviceId === 'string' ? input.serviceId.trim() : ''
   const appointmentDate = input?.appointmentDate
   const startTime = normalizeTime(input?.startTime)
@@ -1167,7 +1203,10 @@ export async function createAppointment(input) {
   if (error) {
     return {
       data: null,
-      error: mapDatabaseError(error, 'Não foi possível concluir o agendamento.'),
+      error: mapDatabaseError(
+        error,
+        'O servidor não conseguiu concluir o agendamento. Tente novamente em instantes.',
+      ),
     }
   }
 

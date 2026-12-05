@@ -38,6 +38,10 @@ export default function DetailsStep({
   const isThrottleError = ['COOLDOWN', 'RATE_LIMITED'].includes(
     submitError?.code,
   )
+  const isNetworkError = submitError?.code === 'NETWORK_ERROR'
+  const isServerError = ['SERVER_ERROR', 'DATABASE_ERROR'].includes(
+    submitError?.code,
+  )
 
   return (
     <div>
@@ -58,7 +62,12 @@ export default function DetailsStep({
         </p>
       </div>
 
-      <form onSubmit={onSubmit} noValidate className="mt-6 grid gap-6 lg:grid-cols-[1.1fr_0.9fr]">
+      <form
+        onSubmit={onSubmit}
+        noValidate
+        aria-busy={isSubmitting}
+        className="mt-6 grid gap-6 lg:grid-cols-[1.1fr_0.9fr]"
+      >
         <div className="min-w-0">
           <div className="sr-only" aria-hidden="true">
             <label htmlFor="customer-website">Não preencha este campo</label>
@@ -88,7 +97,11 @@ export default function DetailsStep({
                       ? 'Esse horário acabou de ser reservado'
                       : isThrottleError
                         ? 'Aguarde um momento'
-                        : 'Não foi possível concluir o agendamento'}
+                        : isNetworkError
+                          ? 'Falha de conexão'
+                          : isServerError
+                            ? 'Falha no servidor'
+                            : 'Não foi possível concluir o agendamento'}
                   </p>
                   <p className="mt-1 leading-relaxed text-red-700/90">
                     {submitError.message}
@@ -133,6 +146,7 @@ export default function DetailsStep({
                 autoComplete="name"
                 placeholder="Como podemos chamar você?"
                 required
+                disabled={isSubmitting}
                 aria-invalid={Boolean(errors.customerName)}
                 aria-describedby={
                   errors.customerName ? 'customer-name-error' : undefined
@@ -166,6 +180,7 @@ export default function DetailsStep({
                 autoComplete="tel"
                 placeholder="(11) 99999-9999"
                 required
+                disabled={isSubmitting}
                 aria-invalid={Boolean(errors.customerPhone)}
                 aria-describedby={
                   errors.customerPhone ? 'customer-phone-error' : undefined
@@ -206,6 +221,7 @@ export default function DetailsStep({
                 value={values.notes}
                 onChange={(event) => onChange('notes', event.target.value)}
                 placeholder="Alguma preferência, alergia ou informação que ajude no seu atendimento?"
+                disabled={isSubmitting}
                 aria-invalid={Boolean(errors.notes)}
                 aria-describedby={errors.notes ? 'customer-notes-error' : undefined}
                 className={`mt-2 resize-none ${fieldClasses(Boolean(errors.notes))}`}
