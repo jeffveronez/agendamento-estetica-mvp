@@ -557,15 +557,15 @@ export async function listScheduleBlocksByDateRange(startDate, endDate) {
     }
   }
 
+  // PostgREST: use uma projeção universal e uma única ordenação servidor.
+  // A ordenação secundária por start_time é feita no cliente para evitar
+  // parâmetros de select/order frágeis e o HTTP 400 na tabela de bloqueios.
   const { data, error } = await supabase
     .from('schedule_blocks')
-    .select(
-      'id, block_date, start_time, end_time, reason, created_at',
-    )
+    .select('*')
     .gte('block_date', startDate)
     .lte('block_date', endDate)
     .order('block_date', { ascending: true })
-    .order('start_time', { ascending: true })
 
   if (error) {
     const mapped = mapBlockError(
@@ -575,7 +575,13 @@ export async function listScheduleBlocksByDateRange(startDate, endDate) {
     return listErrorResult(mapped.code, mapped.message)
   }
 
-  return { data: data ?? [], error: null }
+  const blocks = (data ?? []).sort(
+    (a, b) =>
+      String(a.block_date).localeCompare(String(b.block_date)) ||
+      String(a.start_time).localeCompare(String(b.start_time)),
+  )
+
+  return { data: blocks, error: null }
 }
 
 /**

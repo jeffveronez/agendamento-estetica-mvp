@@ -6,11 +6,47 @@ import Login from './pages/Login'
 import OwnerDashboard from './pages/OwnerDashboard'
 import { useAuth } from './hooks/useAuth'
 
-function getRoute() {
-  const hash = window.location.hash
+function getHashPath() {
+  const hash = window.location.hash.replace(/^#/, '')
+  const [path] = hash.split('?')
 
-  if (hash.startsWith('#/login')) return 'login'
-  if (hash.startsWith('#/painel')) return 'dashboard'
+  return path.replace(/^\/+|\/+$/g, '').toLowerCase()
+}
+
+/**
+ * Aceita variações como #login, #/login/ e /#login, gravando sempre o hash
+ * canônico com replaceState (sem recarregar a página).
+ */
+function normalizeHashRoute() {
+  const path = getHashPath()
+  const canonicalHash =
+    path === 'login'
+      ? '#/login'
+      : path === 'painel'
+        ? '#/painel'
+        : null
+
+  if (!canonicalHash || window.location.hash === canonicalHash) {
+    return
+  }
+
+  const canonicalUrl = `${window.location.pathname}${window.location.search}${canonicalHash}`
+
+  try {
+    window.history.replaceState(null, '', canonicalUrl)
+  } catch {
+    window.location.replace(canonicalHash)
+  }
+}
+
+function getRoute() {
+  normalizeHashRoute()
+
+  const path = getHashPath()
+  if (path === 'login') return 'login'
+  if (path === 'painel') return 'dashboard'
+
+  // Rotas desconhecidas caem na landing, sem reload e sem tela em branco.
   return 'home'
 }
 
