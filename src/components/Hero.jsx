@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import {
   ArrowRight,
   BadgeCheck,
@@ -6,6 +7,8 @@ import {
   Sparkles,
   Star,
 } from 'lucide-react'
+import { listActiveServices } from '../lib/appointments'
+import { formatDuration, formatPrice } from '../lib/format'
 
 const timeSlots = [
   { time: '09:00', isAvailable: true },
@@ -14,6 +17,38 @@ const timeSlots = [
 ]
 
 function BookingPreview() {
+  const [service, setService] = useState(null)
+  const [status, setStatus] = useState('loading')
+
+  useEffect(() => {
+    let cancelled = false
+
+    listActiveServices()
+      .then(({ data, error }) => {
+        if (cancelled) return
+
+        setService(error ? null : (data[0] ?? null))
+        setStatus(error ? 'error' : 'ready')
+      })
+      .catch(() => {
+        if (cancelled) return
+        setService(null)
+        setStatus('error')
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  const serviceName =
+    service?.name ??
+    (status === 'loading' ? 'Carregando serviço...' : 'Serviço da clínica')
+  const durationLabel = service
+    ? formatDuration(service.duration_minutes)
+    : '—'
+  const priceLabel = service ? formatPrice(service.price) : '—'
+
   return (
     <div className="relative mx-auto w-full min-w-0 max-w-sm lg:max-w-md">
       <div
@@ -43,7 +78,7 @@ function BookingPreview() {
               </p>
             </div>
             <span className="rounded-full border border-emerald-soft bg-emerald-soft/50 px-3 py-1 text-xs text-emerald-deep">
-              60 min
+              {durationLabel}
             </span>
           </div>
 
@@ -53,13 +88,15 @@ function BookingPreview() {
             </span>
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-medium text-ink">
-                Limpeza de pele profunda
+                {serviceName}
               </p>
               <p className="mt-0.5 text-xs text-muted">
                 Protocolo personalizado
               </p>
             </div>
-            <p className="font-display text-lg text-emerald-deep">R$ 180</p>
+            <p className="font-display text-lg text-emerald-deep">
+              {priceLabel}
+            </p>
           </div>
 
           <div className="mt-5 flex items-center gap-3 border-t border-sand/70 pt-5">
