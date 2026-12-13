@@ -57,6 +57,8 @@ export default function ScheduleStep({
   const hasValidSelection = slots.some(
     (slot) => slot.time === selectedTime && !slot.isBlocked,
   )
+  const hasNoFreeSlots =
+    slots.length > 0 && slots.every((slot) => slot.isBlocked)
 
   return (
     <div>
@@ -197,6 +199,22 @@ export default function ScheduleStep({
 
             {date && !isClosed && slots.length > 0 && (
               <>
+                {hasNoFreeSlots && (
+                  <div
+                    role="alert"
+                    className="mt-4 flex items-start gap-3 rounded-xl border border-gold/40 bg-gold-soft/40 p-4 text-sm text-emerald-deep"
+                  >
+                    <CalendarX2
+                      className="mt-0.5 size-4 shrink-0"
+                      aria-hidden="true"
+                    />
+                    <p>
+                      Sem horários livres neste dia. Escolha outra data para
+                      continuar.
+                    </p>
+                  </div>
+                )}
+
                 <div className="mt-4 grid grid-cols-3 gap-2 sm:grid-cols-4 lg:grid-cols-6">
                   {slots.map((slot) => {
                     const isSelected = selectedTime === slot.time
