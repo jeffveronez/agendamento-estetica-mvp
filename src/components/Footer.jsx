@@ -1,6 +1,5 @@
-import { AtSign, Clock, Mail, MapPin, Phone, ShieldCheck } from 'lucide-react'
+import { CalendarDays, Clock } from 'lucide-react'
 import Logo from './Logo'
-import { isSupabaseConfigured } from '../lib/supabase'
 
 const navigation = [
   { label: 'Início', href: '#inicio' },
@@ -8,16 +7,6 @@ const navigation = [
   { label: 'Como funciona', href: '#como-funciona' },
   { label: 'A clínica', href: '#sobre' },
   { label: 'Agendar', href: '#agendar' },
-]
-
-const contacts = [
-  {
-    icon: MapPin,
-    text: 'Rua das Acácias, 128 — Jardins, São Paulo',
-  },
-  { icon: Phone, text: '(11) 4002-8922' },
-  { icon: AtSign, text: '@lumiere.estetica' },
-  { icon: Mail, text: 'contato@lumiere.demo' },
 ]
 
 const currentYear = new Date().getFullYear()
@@ -56,24 +45,21 @@ export default function Footer() {
           <h2 className="text-[0.65rem] font-medium tracking-[0.22em] text-ink uppercase">
             Contato
           </h2>
-          <ul className="mt-4 space-y-3">
-            {contacts.map((contact) => {
-              const Icon = contact.icon
-
-              return (
-                <li
-                  key={contact.text}
-                  className="flex items-start gap-2.5 text-sm text-muted"
-                >
-                  <Icon
-                    className="mt-0.5 size-3.5 shrink-0 text-gold"
-                    aria-hidden="true"
-                  />
-                  <span className="leading-relaxed">{contact.text}</span>
-                </li>
-              )
-            })}
-          </ul>
+          <div className="mt-4 flex items-start gap-2.5 text-sm text-muted">
+            <CalendarDays
+              className="mt-0.5 size-3.5 shrink-0 text-gold"
+              aria-hidden="true"
+            />
+            <div className="leading-relaxed">
+              <p>Atendimento online</p>
+              <a
+                href="#agendar"
+                className="mt-1 inline-flex text-sm font-medium text-emerald-deep transition-colors hover:text-emerald-mid"
+              >
+                Agendar horário
+              </a>
+            </div>
+          </div>
         </div>
 
         <div>
@@ -104,41 +90,10 @@ export default function Footer() {
       </div>
 
       <div className="border-t border-sand/70">
-        <div className="container-page flex flex-col gap-3 py-5 text-xs text-muted sm:flex-row sm:items-center sm:justify-between">
+        <div className="container-page py-5 text-xs text-muted">
           <p>
             © {currentYear} Lumière Estética. Todos os direitos reservados.
           </p>
-          <div className="flex flex-wrap items-center gap-3">
-            <a
-              href="#/login"
-              className="inline-flex items-center gap-1.5 rounded-full border border-sand bg-cream px-3 py-1.5 text-xs font-medium text-ink transition-colors hover:border-emerald-mid/30 hover:bg-emerald-soft/40"
-            >
-              <ShieldCheck
-                className="size-3.5 text-emerald-deep"
-                aria-hidden="true"
-              />
-              Painel do dono
-            </a>
-            <span
-              className="inline-flex items-center gap-2 rounded-full border border-sand bg-cream px-3 py-1.5"
-              title="Estado da integração com o Supabase"
-            >
-              <span
-                className={`size-1.5 rounded-full ${
-                  isSupabaseConfigured ? 'bg-emerald-mid' : 'bg-gold'
-                }`}
-                aria-hidden="true"
-              />
-              {isSupabaseConfigured
-                ? 'Supabase configurado'
-                : 'Ambiente de demonstração'}
-            </span>
-            <span className="text-muted/80">
-              {isSupabaseConfigured
-                ? 'Agendamentos gravados no Supabase.'
-                : 'Modo demonstração · reservas simuladas nesta sessão.'}
-            </span>
-          </div>
         </div>
       </div>
     </footer>
