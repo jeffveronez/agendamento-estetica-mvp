@@ -3,7 +3,7 @@ import {
   ArrowRight,
   BadgeCheck,
   CalendarDays,
-  CheckCircle2,
+  Clock,
   Sparkles,
   Star,
 } from 'lucide-react'
@@ -60,18 +60,18 @@ function BookingPreview() {
         <div className="rounded-[1.6rem] border border-sand/70 bg-ivory p-6 sm:p-7">
           <div className="flex items-center justify-between gap-3">
             <p className="text-[0.65rem] font-medium tracking-[0.22em] text-muted uppercase">
-              Prévia do agendamento
+              Exemplo de solicitação
             </p>
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-soft px-2.5 py-1 text-[0.65rem] font-medium text-emerald-deep">
-              <CheckCircle2 className="size-3" aria-hidden="true" />
-              Confirmado
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-gold/30 bg-gold-soft/60 px-2.5 py-1 text-[0.65rem] font-medium text-emerald-deep">
+              <Clock className="size-3" aria-hidden="true" />
+              Aguardando confirmação
             </span>
           </div>
 
           <div className="mt-7 flex items-end justify-between gap-4">
             <div>
               <p className="text-xs tracking-wide text-muted">
-                Sexta-feira · 24 de maio
+                Data e horário ilustrativos
               </p>
               <p className="mt-2 font-display text-5xl leading-none text-ink">
                 14:30
@@ -114,9 +114,9 @@ function BookingPreview() {
             <div className="flex items-center justify-between gap-3">
               <p className="flex items-center gap-1.5 text-[0.65rem] font-medium tracking-[0.18em] text-muted uppercase">
                 <CalendarDays className="size-3.5" aria-hidden="true" />
-                Agenda de hoje
+                Horários ilustrativos
               </p>
-              <span className="text-[0.6rem] text-muted">3 horários</span>
+              <span className="text-[0.6rem] text-muted">3 opções</span>
             </div>
             <div className="mt-3 grid grid-cols-3 gap-1.5">
               {timeSlots.map((slot) => (

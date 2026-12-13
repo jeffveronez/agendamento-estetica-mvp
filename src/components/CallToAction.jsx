@@ -13,8 +13,8 @@ const steps = [
   },
   {
     number: '03',
-    title: 'Confirme seus dados',
-    description: 'A clínica retorna com a confirmação.',
+    title: 'Envie seus dados',
+    description: 'A clínica confirma manualmente pelo WhatsApp ou telefone.',
   },
 ]
 
@@ -46,9 +46,10 @@ export default function CallToAction() {
                 Reserve um momento só seu.
               </h2>
               <p className="mt-5 max-w-lg text-sm leading-relaxed text-emerald-soft/80">
-                Escolha o serviço, encontre o horário livre e confirme em poucos
-                cliques. Simples assim — para você cuidar de você sem
-                complicação.
+                Escolha o serviço, encontre o horário livre e envie sua
+                solicitação em poucos cliques. A clínica confirma manualmente
+                pelo WhatsApp ou telefone. Simples assim — para você cuidar de
+                você sem complicação.
               </p>
               <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:items-center">
                 <a

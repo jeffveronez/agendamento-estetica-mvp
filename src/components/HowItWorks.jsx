@@ -1,4 +1,5 @@
 import { CalendarCheck, CalendarDays, CheckCircle2, Sparkles } from 'lucide-react'
+import { CONFIRMATION_TIME_TEXT } from '../lib/clinicContent'
 
 const steps = [
   {
@@ -18,9 +19,8 @@ const steps = [
   {
     number: '03',
     icon: CheckCircle2,
-    title: 'Confirme sua reserva',
-    description:
-      'Você recebe a confirmação com data, horário e profissional. Chegue com alguns minutos de antecedência para aproveitar o ritual.',
+    title: 'Envie sua solicitação',
+    description: `Preencha seus dados e envie o pedido. A clínica confirma manualmente pelo WhatsApp ou telefone, ${CONFIRMATION_TIME_TEXT}.`,
   },
 ]
 
@@ -38,8 +38,8 @@ export default function HowItWorks() {
             Agendar é parte do cuidado.
           </h2>
           <p className="mx-auto mt-5 max-w-lg text-sm leading-relaxed text-muted">
-            Um fluxo simples, do primeiro clique à confirmação — pensado para
-            respeitar o seu tempo e reservar a atenção que você merece.
+            Um fluxo simples, do primeiro clique ao envio da solicitação — pensado
+            para respeitar o seu tempo e reservar a atenção que você merece.
           </p>
         </div>
 
