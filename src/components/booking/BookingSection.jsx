@@ -5,6 +5,7 @@ import {
   listActiveServices,
 } from '../../lib/appointments'
 import { getBookingDateRange, getDefaultBookingDate } from '../../lib/booking'
+import { getPhoneError } from '../../lib/phone'
 import BookingConfirmation from './BookingConfirmation'
 import DetailsStep from './DetailsStep'
 import ScheduleStep from './ScheduleStep'
@@ -101,8 +102,10 @@ function validateForm(values) {
     errors.customerName = 'O nome deve ter no máximo 120 caracteres.'
   }
 
-  if (phone.length < 8 || phone.length > 30) {
-    errors.customerPhone = 'Informe um telefone válido com DDD.'
+  const phoneError = getPhoneError(phone)
+
+  if (phoneError) {
+    errors.customerPhone = phoneError
   }
 
   if (notes.length > 1000) {

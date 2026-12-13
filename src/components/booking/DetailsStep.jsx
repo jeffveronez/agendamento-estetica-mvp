@@ -1,5 +1,6 @@
 import { AlertCircle, ArrowLeft, LoaderCircle, Lock } from 'lucide-react'
 import BookingSummary from './BookingSummary'
+import { formatPhone } from '../../lib/phone'
 
 const SCHEDULE_ERROR_CODES = new Set([
   'SLOT_CONFLICT',
@@ -176,14 +177,19 @@ export default function DetailsStep({
                 type="tel"
                 inputMode="tel"
                 value={values.customerPhone}
-                onChange={(event) => onChange('customerPhone', event.target.value)}
+                onChange={(event) =>
+                  onChange('customerPhone', formatPhone(event.target.value))
+                }
                 autoComplete="tel"
-                placeholder="(11) 99999-9999"
+                placeholder="(11) 99999-0000"
+                maxLength={15}
                 required
                 disabled={isSubmitting}
                 aria-invalid={Boolean(errors.customerPhone)}
                 aria-describedby={
-                  errors.customerPhone ? 'customer-phone-error' : undefined
+                  errors.customerPhone
+                    ? 'customer-phone-error'
+                    : 'customer-phone-help'
                 }
                 className={`mt-2 ${fieldClasses(Boolean(errors.customerPhone))}`}
               />
@@ -195,7 +201,10 @@ export default function DetailsStep({
                   {errors.customerPhone}
                 </p>
               ) : (
-                <p className="mt-1.5 text-[0.7rem] text-muted">
+                <p
+                  id="customer-phone-help"
+                  className="mt-1.5 text-[0.7rem] text-muted"
+                >
                   Usamos apenas para confirmar o seu horário.
                 </p>
               )}

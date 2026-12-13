@@ -1,4 +1,5 @@
 import { supabase } from './supabase'
+import { getPhoneError } from './phone'
 
 /**
  * Camada de dados de serviços e agendamentos.
@@ -1055,11 +1056,10 @@ async function createAppointmentInternal(input) {
     )
   }
 
-  if (customerPhone.length < 8 || customerPhone.length > 30) {
-    return errorResult(
-      'VALIDATION_ERROR',
-      'Informe um telefone válido com DDD (entre 8 e 30 caracteres).',
-    )
+  const phoneError = getPhoneError(customerPhone)
+
+  if (phoneError) {
+    return errorResult('VALIDATION_ERROR', phoneError)
   }
 
   if (notes.length > 1000) {
