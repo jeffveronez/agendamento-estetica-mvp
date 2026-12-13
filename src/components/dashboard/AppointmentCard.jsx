@@ -3,10 +3,16 @@ import {
   Check,
   CheckCircle2,
   LoaderCircle,
+  MessageCircle,
+  Phone,
   UserX,
   X,
 } from 'lucide-react'
-import { formatDuration, formatPrice } from '../../lib/format'
+import {
+  formatDateLong,
+  formatDuration,
+  formatPrice,
+} from '../../lib/format'
 import StatusBadge from './StatusBadge'
 
 const ACTIONS_BY_STATUS = {
@@ -55,6 +61,34 @@ function formatTime(value) {
   return typeof value === 'string' ? value.slice(0, 5) : '—'
 }
 
+function normalizePhone(value) {
+  const raw = String(value ?? '').replace(/\D/g, '').replace(/^0+/, '')
+
+  if (raw.length < 10) return null
+
+  if (raw.length >= 12) {
+    if (!raw.startsWith('55')) return null
+
+    const national = raw.slice(2)
+    return national.length === 10 || national.length === 11 ? raw : null
+  }
+
+  return `55${raw}`
+}
+
+function buildWhatsAppUrl(appointment, serviceName) {
+  const phone = normalizePhone(appointment.customer_phone)
+  if (!phone) return null
+
+  const customerName = appointment.customer_name?.trim() || 'tudo bem'
+  const service = serviceName || 'seu atendimento'
+  const date = formatDateLong(appointment.appointment_date) || 'data combinada'
+  const time = formatTime(appointment.start_time)
+  const message = `Olá, ${customerName}! Aqui é da clínica. Seu horário de ${service} no dia ${date} às ${time} está confirmado. Qualquer imprevisto, me avisa por aqui.`
+
+  return `https://wa.me/${phone}?text=${encodeURIComponent(message)}`
+}
+
 function actionClasses(tone) {
   if (tone === 'danger') {
     return 'border-red-200 bg-white text-red-700 hover:bg-red-50'
@@ -78,6 +112,9 @@ export default function AppointmentCard({
   const isRowUpdating = updatingId === appointment.id
   const isBusy = Boolean(updatingId)
   const service = appointment.service
+  const whatsappUrl = buildWhatsAppUrl(appointment, service?.name)
+  const phone = normalizePhone(appointment.customer_phone)
+  const telUrl = phone ? `tel:+${phone}` : null
 
   return (
     <article className="rounded-2xl border border-sand/80 bg-ivory p-4 sm:p-5">
@@ -100,9 +137,37 @@ export default function AppointmentCard({
               <StatusBadge status={appointment.status} />
             </div>
 
-            <p className="mt-1 text-xs text-muted">
-              {appointment.customer_phone}
-            </p>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              {whatsappUrl ? (
+                <a
+                  href={whatsappUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  aria-label={`Conversar no WhatsApp com ${appointment.customer_name}`}
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-emerald-soft bg-emerald-soft/30 px-3 text-xs font-medium text-emerald-deep transition-colors hover:bg-emerald-soft/60"
+                >
+                  <MessageCircle className="size-3.5" aria-hidden="true" />
+                  <span className="break-all">
+                    {appointment.customer_phone}
+                  </span>
+                </a>
+              ) : (
+                <p className="text-xs text-muted">
+                  {appointment.customer_phone || 'Telefone não informado'}
+                </p>
+              )}
+
+              {telUrl && (
+                <a
+                  href={telUrl}
+                  aria-label={`Ligar para ${appointment.customer_name}`}
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-sand bg-white px-3 text-xs font-medium text-ink transition-colors hover:bg-cream"
+                >
+                  <Phone className="size-3.5" aria-hidden="true" />
+                  Ligar
+                </a>
+              )}
+            </div>
 
             <p className="mt-3 text-sm leading-relaxed text-ink">
               {service?.name ?? 'Serviço não encontrado'}
