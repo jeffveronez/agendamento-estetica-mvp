@@ -9,7 +9,7 @@ import {
 import { listActiveServices } from '../lib/appointments'
 import { formatDuration, formatPrice } from '../lib/format'
 
-function ServiceCard({ service }) {
+function ServiceCard({ service, onSelectService }) {
   return (
     <article className="group relative flex flex-col rounded-3xl border border-sand/80 bg-ivory p-6 transition duration-300 hover:-translate-y-1 hover:border-emerald-mid/25 hover:shadow-xl hover:shadow-emerald-deep/5">
       <span className="flex size-11 items-center justify-center rounded-2xl bg-emerald-soft text-emerald-deep transition-colors group-hover:bg-emerald-deep group-hover:text-ivory">
@@ -39,6 +39,7 @@ function ServiceCard({ service }) {
 
       <a
         href="#agendar"
+        onClick={() => onSelectService?.(service.id)}
         className="mt-4 inline-flex items-center justify-between gap-2 text-xs font-medium text-emerald-deep"
       >
         Agendar este serviço
@@ -69,7 +70,7 @@ function ServicesSkeleton() {
   )
 }
 
-export default function Services() {
+export default function Services({ onSelectService }) {
   const [services, setServices] = useState([])
   const [status, setStatus] = useState('loading')
   const [error, setError] = useState(null)
@@ -184,7 +185,11 @@ export default function Services() {
 
           {status === 'ready' &&
             services.map((service) => (
-              <ServiceCard key={service.id} service={service} />
+              <ServiceCard
+                key={service.id}
+                service={service}
+                onSelectService={onSelectService}
+              />
             ))}
         </div>
       </div>

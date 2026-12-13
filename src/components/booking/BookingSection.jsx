@@ -118,13 +118,15 @@ const FIELD_IDS = {
   notes: 'customer-notes',
 }
 
-export default function BookingSection() {
+export default function BookingSection({ preselectedServiceId = '' }) {
   const [step, setStep] = useState(1)
   const [services, setServices] = useState([])
   const [servicesStatus, setServicesStatus] = useState('loading')
   const [servicesError, setServicesError] = useState(null)
   const [servicesReloadKey, setServicesReloadKey] = useState(0)
-  const [selectedServiceId, setSelectedServiceId] = useState('')
+  const [selectedServiceId, setSelectedServiceId] = useState(
+    preselectedServiceId,
+  )
 
   const [date, setDate] = useState('')
   const [selectedTime, setSelectedTime] = useState('')
