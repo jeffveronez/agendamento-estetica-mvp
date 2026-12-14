@@ -45,7 +45,7 @@ import { useAuth } from '../hooks/useAuth'
 
 const currentYear = new Date().getFullYear()
 const ACTIVE_SUMMARY_STATUSES = ['pending', 'confirmed', 'completed']
-const REVENUE_STATUSES = ['pending', 'confirmed', 'completed']
+const CONFIRMED_REVENUE_STATUSES = ['confirmed', 'completed']
 
 export default function OwnerDashboard() {
   const { signOut } = useAuth()
@@ -156,8 +156,17 @@ export default function OwnerDashboard() {
   const confirmedCount = selectedAppointments.filter(
     (appointment) => appointment.status === 'confirmed',
   ).length
-  const estimatedRevenue = selectedAppointments
-    .filter((appointment) => REVENUE_STATUSES.includes(appointment.status))
+  const confirmedRevenue = selectedAppointments
+    .filter((appointment) =>
+      CONFIRMED_REVENUE_STATUSES.includes(appointment.status),
+    )
+    .reduce(
+      (total, appointment) =>
+        total + (Number(appointment.service?.price) || 0),
+      0,
+    )
+  const pendingRevenue = selectedAppointments
+    .filter((appointment) => appointment.status === 'pending')
     .reduce(
       (total, appointment) =>
         total + (Number(appointment.service?.price) || 0),
@@ -655,9 +664,13 @@ export default function OwnerDashboard() {
           />
           <MetricCard
             icon={Wallet}
-            label="Receita estimada"
-            value={isReady ? formatPrice(estimatedRevenue) : '—'}
-            hint="Pendentes, confirmados e concluídos."
+            label="Receita confirmada"
+            value={isReady ? formatPrice(confirmedRevenue) : '—'}
+            hint={
+              pendingRevenue > 0
+                ? `+ ${formatPrice(pendingRevenue)} aguardando confirmação`
+                : 'Confirmados e concluídos.'
+            }
           />
         </div>
 
