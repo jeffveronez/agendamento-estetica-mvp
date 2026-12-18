@@ -1,4 +1,14 @@
 import { Check, Clock, Quote, UserCheck } from 'lucide-react'
+import ClinicImage from './ClinicImage'
+import {
+  clinicContent,
+  formatClinicText,
+  getProfessionalInitials,
+} from '../lib/clinicContent'
+
+const professional = clinicContent.professional
+const professionalInitials = getProfessionalInitials()
+const aboutDescription = formatClinicText(clinicContent.about.description)
 
 const highlights = [
   {
@@ -15,6 +25,52 @@ const highlights = [
   },
 ]
 
+function AboutQuoteCard() {
+  return (
+    <div className="relative overflow-hidden rounded-[2rem] bg-linear-to-br from-emerald-deep via-emerald-deep to-emerald-mid p-8 text-ivory sm:p-10">
+      <div
+        className="absolute -top-24 -right-24 size-72 rounded-full border border-white/10"
+        aria-hidden="true"
+      />
+      <div
+        className="absolute -top-12 -right-12 size-44 rounded-full border border-gold/20"
+        aria-hidden="true"
+      />
+      <div
+        className="absolute -bottom-20 -left-20 size-56 rounded-full bg-gold/5 blur-2xl"
+        aria-hidden="true"
+      />
+
+      <div className="relative">
+        <Quote
+          className="size-8 text-gold"
+          strokeWidth={1.25}
+          aria-hidden="true"
+        />
+        <blockquote className="mt-8 font-display text-3xl leading-[1.15] text-balance sm:text-4xl">
+          {clinicContent.about.quote}
+        </blockquote>
+        <p className="mt-6 max-w-sm text-sm leading-relaxed text-emerald-soft/80">
+          {clinicContent.about.quoteSupport}
+        </p>
+
+        <div className="mt-10 flex items-center gap-3 border-t border-white/15 pt-6">
+          <span className="flex size-11 items-center justify-center rounded-full bg-gold-soft text-sm font-medium text-emerald-deep">
+            {professionalInitials}
+          </span>
+          <div className="flex-1">
+            <p className="text-sm font-medium">{professional.name}</p>
+            <p className="text-xs text-emerald-soft/70">{professional.role}</p>
+          </div>
+          <span className="rounded-full border border-white/15 px-3 py-1 text-[0.65rem] text-emerald-soft/80">
+            Desde 2018
+          </span>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 export default function About() {
   return (
     <section
@@ -23,50 +79,13 @@ export default function About() {
     >
       <div className="container-page grid items-center gap-14 lg:grid-cols-2 lg:gap-16">
         <div className="relative">
-          <div className="relative overflow-hidden rounded-[2rem] bg-linear-to-br from-emerald-deep via-emerald-deep to-emerald-mid p-8 text-ivory sm:p-10">
-            <div
-              className="absolute -top-24 -right-24 size-72 rounded-full border border-white/10"
-              aria-hidden="true"
-            />
-            <div
-              className="absolute -top-12 -right-12 size-44 rounded-full border border-gold/20"
-              aria-hidden="true"
-            />
-            <div
-              className="absolute -bottom-20 -left-20 size-56 rounded-full bg-gold/5 blur-2xl"
-              aria-hidden="true"
-            />
-
-            <div className="relative">
-              <Quote
-                className="size-8 text-gold"
-                strokeWidth={1.25}
-                aria-hidden="true"
-              />
-              <blockquote className="mt-8 font-display text-3xl leading-[1.15] text-balance sm:text-4xl">
-                “Cuidar da pele é cuidar de como você se sente.”
-              </blockquote>
-              <p className="mt-6 max-w-sm text-sm leading-relaxed text-emerald-soft/80">
-                Cada protocolo nasce de uma escuta atenta: sua rotina, sua pele
-                e o que faz sentido para o seu momento.
-              </p>
-
-              <div className="mt-10 flex items-center gap-3 border-t border-white/15 pt-6">
-                <span className="flex size-11 items-center justify-center rounded-full bg-gold-soft text-sm font-medium text-emerald-deep">
-                  MC
-                </span>
-                <div className="flex-1">
-                  <p className="text-sm font-medium">Marina Costa</p>
-                  <p className="text-xs text-emerald-soft/70">
-                    Esteticista responsável
-                  </p>
-                </div>
-                <span className="rounded-full border border-white/15 px-3 py-1 text-[0.65rem] text-emerald-soft/80">
-                  Desde 2018
-                </span>
-              </div>
-            </div>
-          </div>
+          <ClinicImage
+            src={clinicContent.images?.about}
+            alt={`Ambiente da ${clinicContent.name}`}
+            wrapperClassName="overflow-hidden rounded-[2rem] border border-sand/70 bg-ivory shadow-[0_30px_80px_-60px_rgba(15,76,66,0.55)]"
+            className="aspect-[4/5] w-full object-cover"
+            fallback={<AboutQuoteCard />}
+          />
 
           <div className="absolute -right-3 -bottom-5 hidden items-center gap-2 rounded-2xl border border-sand bg-ivory px-4 py-3 shadow-lg shadow-emerald-deep/10 sm:flex">
             <UserCheck className="size-4 text-emerald-deep" aria-hidden="true" />
@@ -82,12 +101,10 @@ export default function About() {
             A clínica
           </span>
           <h2 className="mt-4 font-display text-4xl leading-[1.05] font-medium tracking-tight text-balance text-ink sm:text-5xl">
-            Um espaço para desacelerar e se reconectar.
+            {clinicContent.about.title}
           </h2>
           <p className="mt-5 max-w-lg text-sm leading-relaxed text-muted">
-            No coração dos Jardins, a Lumière foi criada para ser um refúgio:
-            luz suave, aromas discretos e um atendimento que começa na escuta.
-            Aqui, a estética caminha junto com o bem-estar.
+            {aboutDescription}
           </p>
 
           <ul className="mt-8 space-y-4">

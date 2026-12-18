@@ -17,8 +17,16 @@ import {
 import Logo from '../components/Logo'
 import { DEMO_EMAIL, DEMO_PASSWORD } from '../context/authContext'
 import { useAuth } from '../hooks/useAuth'
+import {
+  clinicContent,
+  getClinicExampleEmail,
+  getClinicWordmark,
+} from '../lib/clinicContent'
 
 const currentYear = new Date().getFullYear()
+const clinicWordmark = getClinicWordmark()
+const clinicExampleEmail = getClinicExampleEmail()
+const loginAccessText = `Acesso exclusivo da equipe ${clinicWordmark} para acompanhar a agenda e os atendimentos do dia.`
 
 const inputClasses =
   'w-full rounded-xl border border-sand bg-white px-4 py-3 text-sm text-ink placeholder:text-muted/50 transition-colors focus:border-emerald-mid focus:ring-2 focus:ring-emerald-soft focus:outline-none'
@@ -38,7 +46,7 @@ function AuthAside() {
       <div className="relative">
         <span className="inline-flex items-center gap-2 text-[0.65rem] font-medium tracking-[0.22em] text-gold uppercase">
           <Sparkles className="size-3.5" aria-hidden="true" />
-          Lumière
+          {clinicWordmark}
         </span>
       </div>
 
@@ -384,7 +392,7 @@ function PasswordResetPanel({
                   value={email}
                   onChange={(event) => onEmailChange(event.target.value)}
                   disabled={isSubmitting}
-                  placeholder="voce@lumiere.com"
+                  placeholder={clinicExampleEmail}
                   className={`${inputClasses} pl-11`}
                 />
               </div>
@@ -676,8 +684,7 @@ export default function Login() {
               Entre no seu painel.
             </h1>
             <p className="mt-3 max-w-sm text-sm leading-relaxed text-muted">
-              Acesso exclusivo da equipe Lumière para acompanhar a agenda e os
-              atendimentos do dia.
+              {loginAccessText}
             </p>
 
             {alertMessage && (
@@ -815,7 +822,7 @@ export default function Login() {
                       setTestFilled(false)
                       clearAlerts()
                     }}
-                    placeholder="voce@lumiere.com"
+                    placeholder={clinicExampleEmail}
                     disabled={isSubmitting}
                     className={`${inputClasses} pl-11`}
                   />
@@ -917,7 +924,7 @@ export default function Login() {
 
       <footer className="border-t border-sand/80 bg-ivory">
         <div className="container-page flex flex-col gap-2 py-5 text-xs text-muted sm:flex-row sm:items-center sm:justify-between">
-          <p>© {currentYear} Lumière Estética · Área da clínica</p>
+          <p>© {currentYear}{` ${clinicContent.name} · Área da clínica`}</p>
           <span className="inline-flex items-center gap-1.5">
             <Lock className="size-3.5" aria-hidden="true" />
             Sessão protegida

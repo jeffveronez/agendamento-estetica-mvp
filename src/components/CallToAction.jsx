@@ -1,4 +1,5 @@
 import { ArrowRight, CalendarDays, Sparkles } from 'lucide-react'
+import { clinicContent } from '../lib/clinicContent'
 
 const steps = [
   {
@@ -43,27 +44,24 @@ export default function CallToAction() {
                 Agendamento online
               </span>
               <h2 className="mt-4 font-display text-4xl leading-[1.05] font-medium tracking-tight text-balance sm:text-5xl">
-                Reserve um momento só seu.
+                {clinicContent.cta.title}
               </h2>
               <p className="mt-5 max-w-lg text-sm leading-relaxed text-emerald-soft/80">
-                Escolha o serviço, encontre o horário livre e envie sua
-                solicitação em poucos cliques. A clínica confirma manualmente
-                pelo WhatsApp ou telefone. Simples assim — para você cuidar de
-                você sem complicação.
+                {clinicContent.cta.description}
               </p>
               <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:items-center">
                 <a
                   href="#agendar"
                   className="inline-flex items-center justify-center gap-2 rounded-full bg-gold-soft px-6 py-3.5 text-sm font-medium text-emerald-deep transition-colors hover:bg-ivory"
                 >
-                  Agendar agora
+                  {clinicContent.cta.primaryCta}
                   <ArrowRight className="size-4" aria-hidden="true" />
                 </a>
                 <a
                   href="#servicos"
                   className="inline-flex items-center justify-center gap-2 rounded-full border border-white/20 px-6 py-3.5 text-sm font-medium text-ivory transition-colors hover:border-white/40 hover:bg-white/5"
                 >
-                  Ver serviços
+                  {clinicContent.cta.secondaryCta}
                 </a>
               </div>
             </div>

@@ -1,5 +1,36 @@
-import { CalendarDays, Clock } from 'lucide-react'
+import {
+  AtSign,
+  CalendarDays,
+  Clock,
+  Mail,
+  MapPin,
+  MessageCircle,
+  Phone,
+} from 'lucide-react'
 import Logo from './Logo'
+import {
+  clinicContent,
+  formatClinicText,
+  getClinicContactLinks,
+} from '../lib/clinicContent'
+
+const contactIcons = {
+  whatsapp: MessageCircle,
+  phone: Phone,
+  instagram: AtSign,
+  email: Mail,
+}
+
+const contactLabels = {
+  whatsapp: 'WhatsApp',
+  phone: 'Telefone',
+  instagram: 'Instagram',
+  email: 'E-mail',
+}
+
+const contactLinks = getClinicContactLinks()
+const clinicAddress = (clinicContent.location?.address ?? '').trim()
+const hasContactDetails = contactLinks.length > 0 || Boolean(clinicAddress)
 
 const navigation = [
   { label: 'Início', href: '#inicio' },
@@ -18,8 +49,7 @@ export default function Footer() {
         <div>
           <Logo />
           <p className="mt-5 max-w-xs text-sm leading-relaxed text-muted">
-            Estética avançada com escuta, técnica e tempo dedicado a você. Um
-            refúgio no coração dos Jardins.
+            {formatClinicText(clinicContent.footer.description)}
           </p>
         </div>
 
@@ -60,6 +90,51 @@ export default function Footer() {
               </a>
             </div>
           </div>
+
+          {hasContactDetails && (
+            <ul className="mt-4 space-y-3 border-t border-sand/70 pt-4">
+              {clinicAddress && (
+                <li className="flex items-start gap-2.5 text-sm text-muted">
+                  <MapPin
+                    className="mt-0.5 size-3.5 shrink-0 text-gold"
+                    aria-hidden="true"
+                  />
+                  <div className="min-w-0 leading-relaxed">
+                    <p className="text-xs text-muted/80">Endereço</p>
+                    <p className="break-words text-ink">{clinicAddress}</p>
+                  </div>
+                </li>
+              )}
+
+              {contactLinks.map((item) => {
+                const Icon = contactIcons[item.key]
+
+                return (
+                  <li key={item.key}>
+                    <a
+                      href={item.href}
+                      target={item.external ? '_blank' : undefined}
+                      rel={item.external ? 'noreferrer' : undefined}
+                      className="group flex items-start gap-2.5 text-sm text-muted transition-colors hover:text-emerald-deep"
+                    >
+                      <Icon
+                        className="mt-0.5 size-3.5 shrink-0 text-gold"
+                        aria-hidden="true"
+                      />
+                      <span className="min-w-0 leading-relaxed">
+                        <span className="block text-xs text-muted/80">
+                          {contactLabels[item.key]}
+                        </span>
+                        <span className="block break-words text-sm text-ink transition-colors group-hover:text-emerald-deep">
+                          {item.text}
+                        </span>
+                      </span>
+                    </a>
+                  </li>
+                )
+              })}
+            </ul>
+          )}
         </div>
 
         <div>
@@ -91,9 +166,7 @@ export default function Footer() {
 
       <div className="border-t border-sand/70">
         <div className="container-page py-5 text-xs text-muted">
-          <p>
-            © {currentYear} Lumière Estética. Todos os direitos reservados.
-          </p>
+          <p>© {currentYear}{` ${clinicContent.name}. Todos os direitos reservados.`}</p>
         </div>
       </div>
     </footer>

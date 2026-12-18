@@ -39,6 +39,7 @@ import {
   getWeekDates,
   getWeekStart,
 } from '../lib/booking'
+import { clinicContent } from '../lib/clinicContent'
 import { formatDateLong, formatPrice, formatWeekRange } from '../lib/format'
 import { isSupabaseConfigured } from '../lib/supabase'
 import { useAuth } from '../hooks/useAuth'
@@ -894,9 +895,7 @@ export default function OwnerDashboard() {
 
       <footer className="mt-4 border-t border-sand/80 bg-ivory">
         <div className="container-page flex flex-col gap-2 py-6 text-xs text-muted sm:flex-row sm:items-center sm:justify-between">
-          <p>
-            © {currentYear} Lumière Estética · Painel do dono
-          </p>
+          <p>© {currentYear}{` ${clinicContent.name} · Painel do dono`}</p>
           <span className="inline-flex items-center gap-1.5">
             <Lock className="size-3.5" aria-hidden="true" />
             {isSupabaseConfigured

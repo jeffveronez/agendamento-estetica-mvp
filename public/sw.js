@@ -16,7 +16,7 @@ const OFFLINE_HTML = `<!doctype html>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Lumière Estética — offline</title>
+    <title>Você está offline</title>
     <style>
       body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 2rem; background: #f8f6f1; color: #1b2b26; font-family: Georgia, serif; text-align: center; }
       h1 { font-size: 2rem; font-weight: 500; margin: 0 0 1rem; }

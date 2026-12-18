@@ -8,7 +8,20 @@ import {
   Star,
 } from 'lucide-react'
 import { listActiveServices } from '../lib/appointments'
+import {
+  clinicContent,
+  formatClinicText,
+  getProfessionalInitials,
+} from '../lib/clinicContent'
 import { formatDuration, formatPrice } from '../lib/format'
+import ClinicImage from './ClinicImage'
+
+const professional = clinicContent.professional
+const professionalInitials = getProfessionalInitials()
+const heroTitle = formatClinicText(clinicContent.hero.title)
+const heroDescription = formatClinicText(clinicContent.hero.description)
+const heroHighlight = clinicContent.hero.titleHighlight
+const heroHighlightIndex = heroHighlight ? heroTitle.indexOf(heroHighlight) : -1
 
 const timeSlots = [
   { time: '09:00', isAvailable: true },
@@ -101,11 +114,11 @@ function BookingPreview() {
 
           <div className="mt-5 flex items-center gap-3 border-t border-sand/70 pt-5">
             <span className="flex size-9 items-center justify-center rounded-full bg-emerald-deep text-[0.7rem] font-medium text-ivory">
-              MC
+              {professionalInitials}
             </span>
             <div className="flex-1">
-              <p className="text-xs font-medium text-ink">Marina Costa</p>
-              <p className="text-[0.7rem] text-muted">Esteticista responsável</p>
+              <p className="text-xs font-medium text-ink">{professional.name}</p>
+              <p className="text-[0.7rem] text-muted">{professional.role}</p>
             </div>
             <BadgeCheck className="size-4 text-gold" aria-hidden="true" />
           </div>
@@ -173,18 +186,23 @@ export default function Hero() {
         <div>
           <span className="inline-flex items-center gap-2 rounded-full border border-gold/40 bg-ivory/80 px-4 py-2 text-[0.65rem] font-medium tracking-[0.2em] text-emerald-deep uppercase">
             <Sparkles className="size-3.5" aria-hidden="true" />
-            Estética avançada
+            {clinicContent.tagline}
           </span>
 
           <h1 className="mt-7 font-display text-[2.9rem] leading-[1.02] font-medium tracking-tight text-balance text-ink sm:text-6xl lg:text-[4.25rem]">
-            Sua beleza merece um{' '}
-            <span className="text-emerald-mid italic">ritual</span> de cuidado.
+            {heroHighlightIndex >= 0 ? (
+              <>
+                {heroTitle.slice(0, heroHighlightIndex)}
+                <span className="text-emerald-mid italic">{heroHighlight}</span>
+                {heroTitle.slice(heroHighlightIndex + heroHighlight.length)}
+              </>
+            ) : (
+              heroTitle
+            )}
           </h1>
 
           <p className="mt-6 max-w-lg text-base leading-relaxed text-muted">
-            Protocolos personalizados, ambiente reservado e tempo dedicado a
-            você. Na Lumière, cada sessão é pensada para revelar a sua melhor
-            versão — com leveza e precisão.
+            {heroDescription}
           </p>
 
           <div className="mt-9 flex flex-col gap-3 sm:flex-row sm:items-center">
@@ -197,13 +215,13 @@ export default function Hero() {
                 strokeWidth={1.75}
                 aria-hidden="true"
               />
-              Agendar avaliação
+              {clinicContent.hero.primaryCta}
             </a>
             <a
               href="#servicos"
               className="group inline-flex items-center justify-center gap-2 rounded-full border border-sand bg-ivory/70 px-6 py-3.5 text-sm font-medium text-ink transition-colors hover:border-emerald-mid/30 hover:bg-ivory"
             >
-              Conhecer serviços
+              {clinicContent.hero.secondaryCta}
               <ArrowRight
                 className="size-4 text-emerald-deep transition-transform group-hover:translate-x-0.5"
                 aria-hidden="true"
@@ -242,7 +260,13 @@ export default function Hero() {
           </dl>
         </div>
 
-        <BookingPreview />
+        <ClinicImage
+          src={clinicContent.images?.hero}
+          alt={`Ambiente da ${clinicContent.name}`}
+          wrapperClassName="relative mx-auto w-full min-w-0 max-w-sm overflow-hidden rounded-[2rem] border border-white/80 bg-white/55 p-2 shadow-[0_35px_90px_-45px_rgba(15,76,66,0.55)] backdrop-blur-sm lg:max-w-md"
+          className="aspect-[4/5] w-full rounded-[1.6rem] object-cover"
+          fallback={<BookingPreview />}
+        />
       </div>
     </section>
   )
