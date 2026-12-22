@@ -1,8 +1,12 @@
+import { CURRENT_CLINIC } from './currentClinic'
 import { supabase } from './supabase'
 import { getPhoneError } from './phone'
 
 /**
  * Camada de dados de serviços e agendamentos.
+ *
+ * Toda consulta e gravação é limitada à CURRENT_CLINIC (a clínica padrão desta
+ * etapa). Os componentes não precisam conhecer o slug nem o id da clínica.
  *
  * Todas as funções resolvem com `{ data, error }` e nunca lançam exceções:
  * - modo real: erros do Supabase são traduzidos para um código estável;
@@ -29,6 +33,7 @@ const TIME_PATTERN = /^([01]\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?$/
 const INITIAL_MOCK_SERVICES = [
   {
     id: '11111111-1111-4111-8111-111111111111',
+    clinic_id: CURRENT_CLINIC.id,
     name: 'Limpeza de pele profunda',
     duration_minutes: 60,
     price: 180,
@@ -37,6 +42,7 @@ const INITIAL_MOCK_SERVICES = [
   },
   {
     id: '22222222-2222-4222-8222-222222222222',
+    clinic_id: CURRENT_CLINIC.id,
     name: 'Peeling de diamante',
     duration_minutes: 50,
     price: 220,
@@ -45,6 +51,7 @@ const INITIAL_MOCK_SERVICES = [
   },
   {
     id: '33333333-3333-4333-8333-333333333333',
+    clinic_id: CURRENT_CLINIC.id,
     name: 'Microagulhamento',
     duration_minutes: 75,
     price: 350,
@@ -53,6 +60,7 @@ const INITIAL_MOCK_SERVICES = [
   },
   {
     id: '44444444-4444-4444-8444-444444444444',
+    clinic_id: CURRENT_CLINIC.id,
     name: 'Drenagem linfática',
     duration_minutes: 60,
     price: 160,
@@ -61,6 +69,7 @@ const INITIAL_MOCK_SERVICES = [
   },
   {
     id: '55555555-5555-4555-8555-555555555555',
+    clinic_id: CURRENT_CLINIC.id,
     name: 'Radiofrequência (inativa)',
     duration_minutes: 60,
     price: 280,
@@ -316,6 +325,7 @@ function buildMockAppointments() {
   return [
     {
       id: 'demo-seed-1',
+      clinic_id: CURRENT_CLINIC.id,
       service_id: mockServices[0].id,
       appointment_date: seedDate,
       start_time: '10:00',
@@ -328,6 +338,7 @@ function buildMockAppointments() {
     },
     {
       id: 'demo-seed-2',
+      clinic_id: CURRENT_CLINIC.id,
       service_id: mockServices[1].id,
       appointment_date: seedDate,
       start_time: '11:30',
@@ -348,6 +359,7 @@ function buildMockBlocks() {
   return [
     {
       id: 'demo-block-1',
+      clinic_id: CURRENT_CLINIC.id,
       block_date: seedDate,
       start_time: '13:00',
       end_time: '14:00',
@@ -378,7 +390,10 @@ export function resetMockAppointments() {
 
 function normalizeServices(services) {
   return services
-    .filter((service) => service.active)
+    .filter(
+      (service) =>
+        service.active && service.clinic_id === CURRENT_CLINIC.id,
+    )
     .map((service) => ({ ...service }))
     .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'))
 }
@@ -388,6 +403,7 @@ async function fetchOccupiedSlots(appointmentDate) {
     const appointments = mockAppointments
       .filter(
         (appointment) =>
+          appointment.clinic_id === CURRENT_CLINIC.id &&
           appointment.appointment_date === appointmentDate &&
           ACTIVE_STATUSES.includes(appointment.status),
       )
@@ -398,7 +414,11 @@ async function fetchOccupiedSlots(appointmentDate) {
       }))
 
     const blocks = mockBlocks
-      .filter((block) => block.block_date === appointmentDate)
+      .filter(
+        (block) =>
+          block.clinic_id === CURRENT_CLINIC.id &&
+          block.block_date === appointmentDate,
+      )
       .map((block) => ({
         appointment_date: block.block_date,
         start_time: block.start_time,
@@ -416,6 +436,7 @@ async function fetchOccupiedSlots(appointmentDate) {
   const { data, error } = await supabase
     .from('busy_slots')
     .select('appointment_date, start_time, end_time')
+    .eq('clinic_id', CURRENT_CLINIC.id)
     .eq('appointment_date', appointmentDate)
     .order('start_time', { ascending: true })
 
@@ -503,6 +524,7 @@ export async function listAllServices() {
   if (!supabase) {
     return {
       data: mockServices
+        .filter((service) => service.clinic_id === CURRENT_CLINIC.id)
         .map((service) => ({ ...service }))
         .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR')),
       error: null,
@@ -512,6 +534,7 @@ export async function listAllServices() {
   const { data, error } = await supabase
     .from('services')
     .select(SERVICE_COLUMNS)
+    .eq('clinic_id', CURRENT_CLINIC.id)
     .order('name', { ascending: true })
 
   if (error) {
@@ -540,6 +563,7 @@ export async function createService(input) {
   if (!supabase) {
     const service = {
       id: `demo-service-${String(++mockServiceSequence).padStart(3, '0')}`,
+      clinic_id: CURRENT_CLINIC.id,
       ...parsed.data,
       created_at: new Date().toISOString(),
     }
@@ -550,7 +574,7 @@ export async function createService(input) {
 
   const { data, error } = await supabase
     .from('services')
-    .insert(parsed.data)
+    .insert({ ...parsed.data, clinic_id: CURRENT_CLINIC.id })
     .select(SERVICE_COLUMNS)
     .single()
 
@@ -581,7 +605,10 @@ export async function updateService(serviceId, input) {
   if (parsed.error) return parsed
 
   if (!supabase) {
-    const index = mockServices.findIndex((service) => service.id === serviceId)
+    const index = mockServices.findIndex(
+      (service) =>
+        service.id === serviceId && service.clinic_id === CURRENT_CLINIC.id,
+    )
 
     if (index === -1) {
       return errorResult('NOT_FOUND', 'Serviço não encontrado.')
@@ -595,6 +622,7 @@ export async function updateService(serviceId, input) {
     .from('services')
     .update(parsed.data)
     .eq('id', serviceId)
+    .eq('clinic_id', CURRENT_CLINIC.id)
     .select(SERVICE_COLUMNS)
     .single()
 
@@ -620,6 +648,7 @@ export async function listActiveServices() {
   const { data, error } = await supabase
     .from('services')
     .select(SERVICE_COLUMNS)
+    .eq('clinic_id', CURRENT_CLINIC.id)
     .eq('active', true)
     .order('name', { ascending: true })
 
@@ -656,12 +685,15 @@ export async function listAppointmentsByDateRange(startDate, endDate) {
     const rows = mockAppointments
       .filter(
         (appointment) =>
+          appointment.clinic_id === CURRENT_CLINIC.id &&
           appointment.appointment_date >= startDate &&
           appointment.appointment_date <= endDate,
       )
       .map((appointment) => {
         const service = mockServices.find(
-          (mockService) => mockService.id === appointment.service_id,
+          (mockService) =>
+            mockService.id === appointment.service_id &&
+            mockService.clinic_id === CURRENT_CLINIC.id,
         )
 
         return {
@@ -683,6 +715,7 @@ export async function listAppointmentsByDateRange(startDate, endDate) {
     .select(
       'id, appointment_date, start_time, end_time, customer_name, customer_phone, notes, status, service_id, services(id, name, duration_minutes, price)',
     )
+    .eq('clinic_id', CURRENT_CLINIC.id)
     .gte('appointment_date', startDate)
     .lte('appointment_date', endDate)
     .order('appointment_date', { ascending: true })
@@ -737,6 +770,7 @@ export async function listScheduleBlocksByDateRange(startDate, endDate) {
       data: mockBlocks
         .filter(
           (block) =>
+            block.clinic_id === CURRENT_CLINIC.id &&
             block.block_date >= startDate && block.block_date <= endDate,
         )
         .map((block) => ({ ...block }))
@@ -755,6 +789,7 @@ export async function listScheduleBlocksByDateRange(startDate, endDate) {
   const { data, error } = await supabase
     .from('schedule_blocks')
     .select('*')
+    .eq('clinic_id', CURRENT_CLINIC.id)
     .gte('block_date', startDate)
     .lte('block_date', endDate)
     .order('block_date', { ascending: true })
@@ -821,6 +856,7 @@ export async function createScheduleBlock(input) {
   if (!supabase) {
     const appointmentConflict = mockAppointments.some(
       (appointment) =>
+        appointment.clinic_id === CURRENT_CLINIC.id &&
         appointment.appointment_date === blockDate &&
         ACTIVE_STATUSES.includes(appointment.status) &&
         startTime < appointment.end_time &&
@@ -829,6 +865,7 @@ export async function createScheduleBlock(input) {
 
     const blockConflict = mockBlocks.some(
       (block) =>
+        block.clinic_id === CURRENT_CLINIC.id &&
         block.block_date === blockDate &&
         startTime < block.end_time &&
         block.start_time < endTime,
@@ -843,6 +880,7 @@ export async function createScheduleBlock(input) {
 
     const block = {
       id: `demo-block-${String(++mockBlockSequence).padStart(3, '0')}`,
+      clinic_id: CURRENT_CLINIC.id,
       block_date: blockDate,
       start_time: startTime,
       end_time: endTime,
@@ -857,6 +895,7 @@ export async function createScheduleBlock(input) {
   const { data, error } = await supabase
     .from('schedule_blocks')
     .insert({
+      clinic_id: CURRENT_CLINIC.id,
       block_date: blockDate,
       start_time: startTime,
       end_time: endTime,
@@ -889,7 +928,10 @@ export async function deleteScheduleBlock(blockId) {
   }
 
   if (!supabase) {
-    const index = mockBlocks.findIndex((block) => block.id === blockId)
+    const index = mockBlocks.findIndex(
+      (block) =>
+        block.id === blockId && block.clinic_id === CURRENT_CLINIC.id,
+    )
 
     if (index === -1) {
       return errorResult('NOT_FOUND', 'Bloqueio não encontrado.')
@@ -903,6 +945,7 @@ export async function deleteScheduleBlock(blockId) {
     .from('schedule_blocks')
     .delete()
     .eq('id', blockId)
+    .eq('clinic_id', CURRENT_CLINIC.id)
     .select('id')
     .single()
 
@@ -933,7 +976,9 @@ export async function updateAppointmentStatus(appointmentId, nextStatus) {
 
   if (!supabase) {
     const appointment = mockAppointments.find(
-      (item) => item.id === appointmentId,
+      (item) =>
+        item.id === appointmentId &&
+        item.clinic_id === CURRENT_CLINIC.id,
     )
 
     if (!appointment) {
@@ -951,6 +996,7 @@ export async function updateAppointmentStatus(appointmentId, nextStatus) {
     .from('appointments')
     .update({ status: nextStatus })
     .eq('id', appointmentId)
+    .eq('clinic_id', CURRENT_CLINIC.id)
     .select('id, status')
     .single()
 
@@ -1110,13 +1156,17 @@ async function createAppointmentInternal(input) {
 
   if (!supabase) {
     service = mockServices.find(
-      (mockService) => mockService.id === serviceId && mockService.active,
+      (mockService) =>
+        mockService.id === serviceId &&
+        mockService.clinic_id === CURRENT_CLINIC.id &&
+        mockService.active,
     )
   } else {
     const { data, error } = await supabase
       .from('services')
       .select('id, name, duration_minutes, price, active')
       .eq('id', serviceId)
+      .eq('clinic_id', CURRENT_CLINIC.id)
       .eq('active', true)
       .maybeSingle()
 
@@ -1180,6 +1230,7 @@ async function createAppointmentInternal(input) {
 
   const payload = {
     id,
+    clinic_id: CURRENT_CLINIC.id,
     service_id: service.id,
     appointment_date: appointmentDate,
     start_time: startsAt,
@@ -1294,13 +1345,17 @@ export async function createManualAppointment(input) {
 
   if (!supabase) {
     service = mockServices.find(
-      (mockService) => mockService.id === serviceId && mockService.active,
+      (mockService) =>
+        mockService.id === serviceId &&
+        mockService.clinic_id === CURRENT_CLINIC.id &&
+        mockService.active,
     )
   } else {
     const { data, error } = await supabase
       .from('services')
       .select('id, name, duration_minutes, price, active')
       .eq('id', serviceId)
+      .eq('clinic_id', CURRENT_CLINIC.id)
       .eq('active', true)
       .maybeSingle()
 
@@ -1363,6 +1418,7 @@ export async function createManualAppointment(input) {
     id: supabase
       ? generateUuid()
       : `demo-manual-${String(++mockSequence).padStart(3, '0')}`,
+    clinic_id: CURRENT_CLINIC.id,
     service_id: service.id,
     appointment_date: appointmentDate,
     start_time: startsAt,
@@ -1382,6 +1438,7 @@ export async function createManualAppointment(input) {
 
   const payload = {
     id: appointment.id,
+    clinic_id: appointment.clinic_id,
     service_id: appointment.service_id,
     appointment_date: appointment.appointment_date,
     start_time: appointment.start_time,
