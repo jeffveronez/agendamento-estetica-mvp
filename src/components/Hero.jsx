@@ -8,20 +8,10 @@ import {
   Star,
 } from 'lucide-react'
 import { listActiveServices } from '../lib/appointments'
-import {
-  clinicContent,
-  formatClinicText,
-  getProfessionalInitials,
-} from '../lib/clinicContent'
+import { formatClinicText, getProfessionalInitials } from '../lib/clinicContent'
+import { useClinicContent } from '../lib/currentClinic'
 import { formatDuration, formatPrice } from '../lib/format'
 import ClinicImage from './ClinicImage'
-
-const professional = clinicContent.professional
-const professionalInitials = getProfessionalInitials()
-const heroTitle = formatClinicText(clinicContent.hero.title)
-const heroDescription = formatClinicText(clinicContent.hero.description)
-const heroHighlight = clinicContent.hero.titleHighlight
-const heroHighlightIndex = heroHighlight ? heroTitle.indexOf(heroHighlight) : -1
 
 const timeSlots = [
   { time: '09:00', isAvailable: true },
@@ -29,7 +19,7 @@ const timeSlots = [
   { time: '14:30', isAvailable: true },
 ]
 
-function BookingPreview() {
+function BookingPreview({ professional, professionalInitials }) {
   const [service, setService] = useState(null)
   const [status, setStatus] = useState('loading')
 
@@ -171,6 +161,16 @@ function BookingPreview() {
 }
 
 export default function Hero() {
+  const content = useClinicContent()
+  const professional = content.professional ?? { name: '', role: '' }
+  const professionalInitials = getProfessionalInitials(content)
+  const heroTitle = formatClinicText(content.hero.title, content)
+  const heroDescription = formatClinicText(content.hero.description, content)
+  const heroHighlight = content.hero.titleHighlight
+  const heroHighlightIndex = heroHighlight
+    ? heroTitle.indexOf(heroHighlight)
+    : -1
+
   return (
     <section id="inicio" className="relative overflow-hidden">
       <div
@@ -186,7 +186,7 @@ export default function Hero() {
         <div>
           <span className="inline-flex items-center gap-2 rounded-full border border-gold/40 bg-ivory/80 px-4 py-2 text-[0.65rem] font-medium tracking-[0.2em] text-emerald-deep uppercase">
             <Sparkles className="size-3.5" aria-hidden="true" />
-            {clinicContent.tagline}
+            {content.tagline}
           </span>
 
           <h1 className="mt-7 font-display text-[2.9rem] leading-[1.02] font-medium tracking-tight text-balance text-ink sm:text-6xl lg:text-[4.25rem]">
@@ -215,13 +215,13 @@ export default function Hero() {
                 strokeWidth={1.75}
                 aria-hidden="true"
               />
-              {clinicContent.hero.primaryCta}
+              {content.hero.primaryCta}
             </a>
             <a
               href="#servicos"
               className="group inline-flex items-center justify-center gap-2 rounded-full border border-sand bg-ivory/70 px-6 py-3.5 text-sm font-medium text-ink transition-colors hover:border-emerald-mid/30 hover:bg-ivory"
             >
-              {clinicContent.hero.secondaryCta}
+              {content.hero.secondaryCta}
               <ArrowRight
                 className="size-4 text-emerald-deep transition-transform group-hover:translate-x-0.5"
                 aria-hidden="true"
@@ -261,11 +261,16 @@ export default function Hero() {
         </div>
 
         <ClinicImage
-          src={clinicContent.images?.hero}
-          alt={`Ambiente da ${clinicContent.name}`}
+          src={content.images?.hero}
+          alt={`Ambiente da ${content.name}`}
           wrapperClassName="relative mx-auto w-full min-w-0 max-w-sm overflow-hidden rounded-[2rem] border border-white/80 bg-white/55 p-2 shadow-[0_35px_90px_-45px_rgba(15,76,66,0.55)] backdrop-blur-sm lg:max-w-md"
           className="aspect-[4/5] w-full rounded-[1.6rem] object-cover"
-          fallback={<BookingPreview />}
+          fallback={
+            <BookingPreview
+              professional={professional}
+              professionalInitials={professionalInitials}
+            />
+          }
         />
       </div>
     </section>

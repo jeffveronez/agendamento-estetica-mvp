@@ -1,16 +1,21 @@
 import { useEffect, useRef, useState } from 'react'
 import AuthLoadingScreen from './components/AuthLoadingScreen'
 import StaffRoute from './components/StaffRoute'
-import Home from './pages/Home'
+import PublicClinicPage from './pages/PublicClinicPage'
 import Login from './pages/Login'
 import OwnerDashboard from './pages/OwnerDashboard'
+import { DEFAULT_CLINIC, setCurrentClinic } from './lib/currentClinic'
 import { useAuth } from './hooks/useAuth'
 
-function getHashPath() {
+function getHashPathRaw() {
   const hash = window.location.hash.replace(/^#/, '')
   const [path] = hash.split('?')
 
-  return path.replace(/^\/+|\/+$/g, '').toLowerCase()
+  return path.replace(/^\/+|\/+$/g, '')
+}
+
+function getHashPath() {
+  return getHashPathRaw().toLowerCase()
 }
 
 /**
@@ -42,12 +47,34 @@ function normalizeHashRoute() {
 function getRoute() {
   normalizeHashRoute()
 
-  const path = getHashPath()
-  if (path === 'login') return 'login'
-  if (path === 'painel') return 'dashboard'
+  const rawPath = getHashPathRaw()
+  const path = rawPath.toLowerCase()
 
-  // Rotas desconhecidas caem na landing, sem reload e sem tela em branco.
-  return 'home'
+  if (path === 'login') return { type: 'login', slug: null, key: 'login' }
+  if (path === 'painel') {
+    return { type: 'dashboard', slug: null, key: 'dashboard' }
+  }
+
+  if (path.startsWith('s/')) {
+    let slug = rawPath.slice(2)
+
+    try {
+      slug = decodeURIComponent(slug)
+    } catch {
+      // Mantém o valor recebido; a consulta apenas não encontrará a clínica.
+    }
+
+    return { type: 'public', slug, key: `public-slug:${slug}` }
+  }
+
+  // A raiz e rotas desconhecidas caem na clínica padrão, sem reload.
+  return { type: 'public', slug: null, key: 'public-default' }
+}
+
+function isSameRoute(current, next) {
+  if (current.type !== next.type) return false
+  if (current.type !== 'public') return true
+  return current.slug === next.slug
 }
 
 export default function App() {
@@ -63,14 +90,15 @@ export default function App() {
   useEffect(() => {
     function handleHashChange() {
       const nextRoute = getRoute()
-      const changed = nextRoute !== routeRef.current
+      if (isSameRoute(routeRef.current, nextRoute)) return
+
+      if (nextRoute.type !== 'public' || nextRoute.slug === null) {
+        setCurrentClinic(DEFAULT_CLINIC)
+      }
 
       routeRef.current = nextRoute
       setRoute(nextRoute)
-
-      if (changed) {
-        window.scrollTo({ top: 0, left: 0 })
-      }
+      window.scrollTo({ top: 0, left: 0 })
     }
 
     window.addEventListener('hashchange', handleHashChange)
@@ -81,14 +109,14 @@ export default function App() {
   }, [])
 
   useEffect(() => {
-    if (isPasswordRecovery && route !== 'login') {
+    if (isPasswordRecovery && route.type !== 'login') {
       window.location.replace('#/login')
     }
   }, [route, isPasswordRecovery])
 
   useEffect(() => {
     if (
-      route === 'login' &&
+      route.type === 'login' &&
       !isLoading &&
       !isPasswordRecovery &&
       isAuthenticated &&
@@ -108,7 +136,7 @@ export default function App() {
     return <Login />
   }
 
-  if (route === 'dashboard') {
+  if (route.type === 'dashboard') {
     return (
       <StaffRoute>
         <OwnerDashboard />
@@ -116,7 +144,7 @@ export default function App() {
     )
   }
 
-  if (route === 'login') {
+  if (route.type === 'login') {
     if (isLoading) return <AuthLoadingScreen />
     if (isAuthenticated && isOwnerOrStaff) {
       return <AuthLoadingScreen label="Abrindo o painel..." />
@@ -125,5 +153,5 @@ export default function App() {
     return <Login />
   }
 
-  return <Home />
+  return <PublicClinicPage key={route.key} slug={route.slug} />
 }

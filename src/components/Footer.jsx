@@ -8,11 +8,8 @@ import {
   Phone,
 } from 'lucide-react'
 import Logo from './Logo'
-import {
-  clinicContent,
-  formatClinicText,
-  getClinicContactLinks,
-} from '../lib/clinicContent'
+import { formatClinicText, getClinicContactLinks } from '../lib/clinicContent'
+import { useClinicContent } from '../lib/currentClinic'
 
 const contactIcons = {
   whatsapp: MessageCircle,
@@ -28,10 +25,6 @@ const contactLabels = {
   email: 'E-mail',
 }
 
-const contactLinks = getClinicContactLinks()
-const clinicAddress = (clinicContent.location?.address ?? '').trim()
-const hasContactDetails = contactLinks.length > 0 || Boolean(clinicAddress)
-
 const navigation = [
   { label: 'Início', href: '#inicio' },
   { label: 'Serviços', href: '#servicos' },
@@ -43,13 +36,18 @@ const navigation = [
 const currentYear = new Date().getFullYear()
 
 export default function Footer() {
+  const content = useClinicContent()
+  const contactLinks = getClinicContactLinks(content)
+  const clinicAddress = (content.location?.address ?? '').trim()
+  const hasContactDetails = contactLinks.length > 0 || Boolean(clinicAddress)
+
   return (
     <footer id="contato" className="border-t border-sand/80 bg-ivory">
       <div className="container-page grid gap-10 py-14 md:grid-cols-2 lg:grid-cols-[1.4fr_0.8fr_1.2fr_1fr] lg:py-16">
         <div>
           <Logo />
           <p className="mt-5 max-w-xs text-sm leading-relaxed text-muted">
-            {formatClinicText(clinicContent.footer.description)}
+            {formatClinicText(content.footer.description, content)}
           </p>
         </div>
 
@@ -166,7 +164,7 @@ export default function Footer() {
 
       <div className="border-t border-sand/70">
         <div className="container-page py-5 text-xs text-muted">
-          <p>© {currentYear}{` ${clinicContent.name}. Todos os direitos reservados.`}</p>
+          <p>© {currentYear}{` ${content.name}. Todos os direitos reservados.`}</p>
         </div>
       </div>
     </footer>

@@ -1,14 +1,7 @@
 import { Check, Clock, Quote, UserCheck } from 'lucide-react'
 import ClinicImage from './ClinicImage'
-import {
-  clinicContent,
-  formatClinicText,
-  getProfessionalInitials,
-} from '../lib/clinicContent'
-
-const professional = clinicContent.professional
-const professionalInitials = getProfessionalInitials()
-const aboutDescription = formatClinicText(clinicContent.about.description)
+import { formatClinicText, getProfessionalInitials } from '../lib/clinicContent'
+import { useClinicContent } from '../lib/currentClinic'
 
 const highlights = [
   {
@@ -25,7 +18,7 @@ const highlights = [
   },
 ]
 
-function AboutQuoteCard() {
+function AboutQuoteCard({ content, professional, professionalInitials }) {
   return (
     <div className="relative overflow-hidden rounded-[2rem] bg-linear-to-br from-emerald-deep via-emerald-deep to-emerald-mid p-8 text-ivory sm:p-10">
       <div
@@ -48,10 +41,10 @@ function AboutQuoteCard() {
           aria-hidden="true"
         />
         <blockquote className="mt-8 font-display text-3xl leading-[1.15] text-balance sm:text-4xl">
-          {clinicContent.about.quote}
+          {content.about.quote}
         </blockquote>
         <p className="mt-6 max-w-sm text-sm leading-relaxed text-emerald-soft/80">
-          {clinicContent.about.quoteSupport}
+          {content.about.quoteSupport}
         </p>
 
         <div className="mt-10 flex items-center gap-3 border-t border-white/15 pt-6">
@@ -72,6 +65,11 @@ function AboutQuoteCard() {
 }
 
 export default function About() {
+  const content = useClinicContent()
+  const professional = content.professional ?? { name: '', role: '' }
+  const professionalInitials = getProfessionalInitials(content)
+  const aboutDescription = formatClinicText(content.about.description, content)
+
   return (
     <section
       id="sobre"
@@ -80,11 +78,17 @@ export default function About() {
       <div className="container-page grid items-center gap-14 lg:grid-cols-2 lg:gap-16">
         <div className="relative">
           <ClinicImage
-            src={clinicContent.images?.about}
-            alt={`Ambiente da ${clinicContent.name}`}
+            src={content.images?.about}
+            alt={`Ambiente da ${content.name}`}
             wrapperClassName="overflow-hidden rounded-[2rem] border border-sand/70 bg-ivory shadow-[0_30px_80px_-60px_rgba(15,76,66,0.55)]"
             className="aspect-[4/5] w-full object-cover"
-            fallback={<AboutQuoteCard />}
+            fallback={
+              <AboutQuoteCard
+                content={content}
+                professional={professional}
+                professionalInitials={professionalInitials}
+              />
+            }
           />
 
           <div className="absolute -right-3 -bottom-5 hidden items-center gap-2 rounded-2xl border border-sand bg-ivory px-4 py-3 shadow-lg shadow-emerald-deep/10 sm:flex">
@@ -101,7 +105,7 @@ export default function About() {
             A clínica
           </span>
           <h2 className="mt-4 font-display text-4xl leading-[1.05] font-medium tracking-tight text-balance text-ink sm:text-5xl">
-            {clinicContent.about.title}
+            {content.about.title}
           </h2>
           <p className="mt-5 max-w-lg text-sm leading-relaxed text-muted">
             {aboutDescription}

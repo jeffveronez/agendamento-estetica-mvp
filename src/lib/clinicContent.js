@@ -1,9 +1,11 @@
 /**
- * Conteúdo de apresentação da clínica — fonte única.
+ * Textos institucionais padrão e fallback de apresentação.
  *
- * Este arquivo concentra nome, profissional, localização, contatos, textos
- * principais e caminhos de imagem. Para configurar um salão novo, edite os
- * blocos marcados com "AJUSTE AQUI" e os textos abaixo.
+ * Na página pública, nome, profissional, localização, contatos e imagens são
+ * montados a partir do registro de public.clinics por buildClinicContent().
+ * Os textos institucionais (hero, sobre, CTA e rodapé), que não existem na
+ * tabela, continuam neste arquivo. Os dados de apresentação abaixo permanecem
+ * como fallback do login, painel e modo demonstração.
  *
  * Nos textos, os tokens {name}, {brand}, {tagline}, {location}, {Location},
  * {professional} e {role} são substituídos por formatClinicText().
@@ -105,6 +107,41 @@ export const clinicContent = {
 
 function getTrimmed(value) {
   return String(value ?? '').trim()
+}
+
+/**
+ * Monta o conteúdo de apresentação da página pública a partir do registro de
+ * public.clinics. Nome, profissional, localização, contatos e imagens vêm do
+ * banco; os textos institucionais continuam no conteúdo padrão deste arquivo.
+ */
+export function buildClinicContent(clinic) {
+  if (!clinic) return clinicContent
+
+  return {
+    ...clinicContent,
+    name: getTrimmed(clinic.name),
+    shortName: getTrimmed(clinic.short_name),
+    tagline: getTrimmed(clinic.tagline),
+    professional: {
+      name: getTrimmed(clinic.professional_name),
+      role: getTrimmed(clinic.professional_role),
+    },
+    location: {
+      reference: getTrimmed(clinic.location),
+      address: getTrimmed(clinic.address),
+    },
+    contact: {
+      whatsapp: getTrimmed(clinic.whatsapp),
+      phone: getTrimmed(clinic.phone),
+      instagram: getTrimmed(clinic.instagram),
+      email: getTrimmed(clinic.email),
+    },
+    images: {
+      logo: getTrimmed(clinic.logo_url),
+      hero: getTrimmed(clinic.hero_image_url),
+      about: getTrimmed(clinic.about_image_url),
+    },
+  }
 }
 
 function capitalizeFirst(value) {

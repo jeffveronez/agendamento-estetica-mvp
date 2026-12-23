@@ -1,19 +1,21 @@
 import { Sparkles } from 'lucide-react'
 import ClinicImage from './ClinicImage'
-import { clinicContent, getClinicWordmark } from '../lib/clinicContent'
-
-const wordmark = getClinicWordmark()
+import { getClinicWordmark } from '../lib/clinicContent'
+import { useClinicContent } from '../lib/currentClinic'
 
 export default function Logo({ compact = false }) {
+  const content = useClinicContent()
+  const wordmark = getClinicWordmark(content)
+
   return (
     <a
       href="#inicio"
       className="group flex items-center gap-3"
-      aria-label={`${clinicContent.name} — início`}
+      aria-label={`${content.name} — início`}
     >
       <ClinicImage
-        src={clinicContent.images?.logo}
-        alt={clinicContent.name}
+        src={content.images?.logo}
+        alt={content.name}
         className="h-10 w-auto max-w-64 object-contain"
         fallback={
           <>
@@ -29,7 +31,7 @@ export default function Logo({ compact = false }) {
                   compact ? 'hidden min-[360px]:block' : 'block'
                 }`}
               >
-                {clinicContent.tagline}
+                {content.tagline}
               </span>
             </span>
           </>

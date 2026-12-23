@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
 
 /**
- * Exibe uma imagem configurada em clinicContent.images somente depois que o
- * arquivo carrega. Enquanto ela não chega — ou se o caminho estiver vazio ou
- * falhar — mostra o fallback atual da seção, sem imagem quebrada no layout.
+ * Exibe a imagem configurada para a clínica atual somente depois que o arquivo
+ * carrega. Enquanto ela não chega — ou se o caminho estiver vazio ou falhar —
+ * mostra o fallback atual da seção, sem imagem quebrada no layout.
  */
 export default function ClinicImage({
   src,
