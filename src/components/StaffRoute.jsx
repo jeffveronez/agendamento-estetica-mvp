@@ -16,6 +16,8 @@ export default function StaffRoute({ children }) {
     refreshClinic,
   } = useAuth()
   const canAccess = isAuthenticated && Boolean(ownerClinic)
+  const showLoading =
+    isLoading || (isClinicLoading && !ownerClinic) || !canAccess
 
   useEffect(() => {
     if (isLoading || isClinicLoading || clinicError) return
@@ -52,7 +54,7 @@ export default function StaffRoute({ children }) {
     )
   }
 
-  if (isLoading || isClinicLoading || !canAccess) {
+  if (showLoading) {
     return (
       <AuthLoadingScreen
         label={

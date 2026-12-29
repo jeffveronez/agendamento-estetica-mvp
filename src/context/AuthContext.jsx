@@ -5,7 +5,7 @@ import {
   isAuthenticated,
 } from './authContext'
 import { getOwnerClinic } from '../lib/appointments'
-import { DEMO_CLINIC } from '../lib/currentClinic'
+import { getDemoClinic } from '../lib/currentClinic'
 import { isSupabaseConfigured, supabase } from '../lib/supabase'
 
 const DEMO_SESSION_KEY = 'lumiere:demo-owner-session'
@@ -341,7 +341,7 @@ export function AuthProvider({ children }) {
   const [isPasswordRecovery, setIsPasswordRecovery] = useState(false)
   const [recoveryError, setRecoveryError] = useState(null)
   const [ownerClinic, setOwnerClinic] = useState(() =>
-    isSupabaseConfigured ? null : getDemoUser() ? DEMO_CLINIC : null,
+    isSupabaseConfigured ? null : getDemoUser() ? getDemoClinic() : null,
   )
   const [isClinicLoading, setIsClinicLoading] = useState(false)
   const [clinicError, setClinicError] = useState(null)
@@ -356,7 +356,11 @@ export function AuthProvider({ children }) {
 
   const loadOwnerClinic = useCallback(async () => {
     if (!supabase) {
-      return { data: null, error: null }
+      const data = getDemoUser() ? getDemoClinic() : null
+      setOwnerClinic(data)
+      setIsClinicLoading(false)
+      setClinicError(null)
+      return { data, error: null }
     }
 
     const requestId = ++clinicRequestRef.current
@@ -749,7 +753,7 @@ export function AuthProvider({ children }) {
     setDemoUser(DEMO_USER)
     setAccessNotice(null)
     clinicRequestRef.current += 1
-    setOwnerClinic(DEMO_CLINIC)
+    setOwnerClinic(getDemoClinic())
     setClinicError(null)
     setIsClinicLoading(false)
     return { error: null }

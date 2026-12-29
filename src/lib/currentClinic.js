@@ -45,6 +45,17 @@ export const DEMO_CLINIC = Object.freeze({
   status: 'active',
 })
 
+let demoClinic = { ...DEMO_CLINIC }
+
+export function getDemoClinic() {
+  return { ...demoClinic }
+}
+
+export function setDemoClinic(next) {
+  demoClinic = { ...demoClinic, ...next }
+  return { ...demoClinic }
+}
+
 let currentClinic = { ...DEFAULT_CLINIC }
 
 /**
@@ -88,7 +99,7 @@ export async function loadPublicClinic(slug = null) {
 
   if (!supabase) {
     if (isDefault || slug === DEFAULT_CLINIC.slug) {
-      return { data: DEMO_CLINIC, error: null }
+      return { data: getDemoClinic(), error: null }
     }
     return { data: null, error: null }
   }

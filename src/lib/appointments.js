@@ -1,4 +1,9 @@
-import { DEFAULT_CLINIC, getCurrentClinicId } from './currentClinic'
+import {
+  DEFAULT_CLINIC,
+  getCurrentClinicId,
+  getDemoClinic,
+  setDemoClinic,
+} from './currentClinic'
 import { supabase } from './supabase'
 import { getPhoneError } from './phone'
 
@@ -1600,6 +1605,88 @@ export async function getOwnerClinic() {
         code: 'NETWORK_ERROR',
         message:
           'Não foi possível verificar a clínica da sua conta. Verifique sua conexão e tente novamente.',
+      },
+    }
+  }
+}
+
+/**
+ * Atualiza somente os campos editáveis da própria clínica.
+ * O slug, o status, o trial e o owner_id não fazem parte do whitelist.
+ * A RLS de clinics_clinic_update garante que a conta só altere a própria linha.
+ */
+export async function updateOwnerClinic(input) {
+  const clinicId = getCurrentClinicId()
+  const payload = {
+    name: typeof input?.name === 'string' ? input.name.trim() : '',
+    short_name:
+      typeof input?.short_name === 'string' ? input.short_name.trim() : '',
+    tagline: typeof input?.tagline === 'string' ? input.tagline.trim() : '',
+    professional_name:
+      typeof input?.professional_name === 'string'
+        ? input.professional_name.trim()
+        : '',
+    professional_role:
+      typeof input?.professional_role === 'string'
+        ? input.professional_role.trim()
+        : '',
+    whatsapp:
+      typeof input?.whatsapp === 'string' ? input.whatsapp.trim() : '',
+    phone: typeof input?.phone === 'string' ? input.phone.trim() : '',
+    instagram:
+      typeof input?.instagram === 'string' ? input.instagram.trim() : '',
+    email: typeof input?.email === 'string' ? input.email.trim() : '',
+    location: typeof input?.location === 'string' ? input.location.trim() : '',
+    address: typeof input?.address === 'string' ? input.address.trim() : '',
+    logo_url: typeof input?.logo_url === 'string' ? input.logo_url.trim() : '',
+  }
+
+  if (payload.name.length < 2 || payload.name.length > 120) {
+    return errorResult(
+      'VALIDATION_ERROR',
+      'Informe o nome da clínica (entre 2 e 120 caracteres).',
+    )
+  }
+
+  if (!supabase) {
+    const current = getDemoClinic()
+    const next = setDemoClinic({ ...current, ...payload })
+    return { data: next, error: null }
+  }
+
+  try {
+    const { data, error } = await supabase
+      .from('clinics')
+      .update(payload)
+      .eq('id', clinicId)
+      .select('*')
+      .maybeSingle()
+
+    if (error) {
+      return {
+        data: null,
+        error: mapDatabaseError(
+          error,
+          'Não foi possível salvar as configurações agora. Tente novamente em instantes.',
+        ),
+      }
+    }
+
+    if (!data) {
+      return errorResult(
+        'NOT_FOUND',
+        'Não foi possível localizar a clínica da sua conta.',
+      )
+    }
+
+    return { data, error: null }
+  } catch {
+    return {
+      data: null,
+      error: {
+        code: 'NETWORK_ERROR',
+        message:
+          'Não foi possível salvar as configurações agora. Verifique sua conexão e tente novamente.',
       },
     }
   }

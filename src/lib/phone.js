@@ -38,3 +38,30 @@ export function getPhoneError(value) {
 
   return ''
 }
+
+
+/**
+ * Converte um telefone possivelmente salvo com DDI 55 para a máscara local
+ * usada nos formulários. O valor local continua tendo DDD + 10/11 dígitos.
+ */
+export function getLocalPhone(value) {
+  const digits = getPhoneDigits(value)
+
+  if (
+    (digits.length === 12 || digits.length === 13) &&
+    digits.startsWith('55')
+  ) {
+    return formatPhone(digits.slice(2))
+  }
+
+  return formatPhone(value)
+}
+
+/**
+ * Padrão persistido do WhatsApp do salão: DDI 55 + máscara local.
+ * O link wa.me remove a máscara e obtém os 12/13 dígitos completos.
+ */
+export function toStoredWhatsApp(value) {
+  const local = formatPhone(value)
+  return local ? `55 ${local}` : ''
+}

@@ -13,6 +13,7 @@ import {
   LogOut,
   Plus,
   RefreshCw,
+  Settings,
   ShieldCheck,
   Wallet,
 } from 'lucide-react'
@@ -441,6 +442,15 @@ export default function OwnerDashboard() {
               <ShieldCheck className="size-3.5" aria-hidden="true" />
               Painel do dono
             </span>
+            <a
+              href="#/painel/configuracoes"
+              aria-label="Configurações da clínica"
+              title="Configurações da clínica"
+              className="inline-flex size-10 items-center justify-center gap-1.5 rounded-full border border-sand bg-ivory text-xs font-medium text-ink transition-colors hover:bg-cream sm:size-auto sm:px-3.5 sm:py-2"
+            >
+              <Settings className="size-3.5" aria-hidden="true" />
+              <span className="hidden sm:inline">Configurações</span>
+            </a>
             <button
               type="button"
               onClick={handleLogout}

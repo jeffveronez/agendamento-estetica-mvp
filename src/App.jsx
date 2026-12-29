@@ -5,6 +5,7 @@ import PublicClinicPage from './pages/PublicClinicPage'
 import Login from './pages/Login'
 import OwnerDashboard from './pages/OwnerDashboard'
 import Onboarding from './pages/Onboarding'
+import ClinicSettings from './pages/ClinicSettings'
 import Signup from './pages/Signup'
 import { DEFAULT_CLINIC, setCurrentClinic } from './lib/currentClinic'
 import { useAuth } from './hooks/useAuth'
@@ -59,6 +60,9 @@ function getRoute() {
   if (path === 'login') return { type: 'login', slug: null, key: 'login' }
   if (path === 'painel') {
     return { type: 'dashboard', slug: null, key: 'dashboard' }
+  }
+  if (path === 'painel/configuracoes') {
+    return { type: 'settings', slug: null, key: 'settings' }
   }
   if (path === 'cadastro') {
     return { type: 'signup', slug: null, key: 'signup' }
@@ -174,7 +178,10 @@ export default function App() {
   ])
 
   useLayoutEffect(() => {
-    if (ownerClinic && route.type === 'dashboard') {
+    if (
+      ownerClinic &&
+      (route.type === 'dashboard' || route.type === 'settings')
+    ) {
       setCurrentClinic(ownerClinic)
     }
   }, [ownerClinic, route.type])
@@ -192,7 +199,7 @@ export default function App() {
   if (
     isAuthenticated &&
     clinicError &&
-    ['dashboard', 'login', 'signup', 'onboarding'].includes(route.type)
+    ['dashboard', 'settings', 'login', 'signup', 'onboarding'].includes(route.type)
   ) {
     return (
       <main className="grid min-h-screen place-items-center bg-cream px-6 text-center">
@@ -219,6 +226,14 @@ export default function App() {
     return (
       <StaffRoute>
         <OwnerDashboard />
+      </StaffRoute>
+    )
+  }
+
+  if (route.type === 'settings') {
+    return (
+      <StaffRoute>
+        <ClinicSettings />
       </StaffRoute>
     )
   }
