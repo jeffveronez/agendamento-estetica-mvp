@@ -7,7 +7,12 @@ import OwnerDashboard from './pages/OwnerDashboard'
 import Onboarding from './pages/Onboarding'
 import ClinicSettings from './pages/ClinicSettings'
 import Signup from './pages/Signup'
-import { DEFAULT_CLINIC, setCurrentClinic } from './lib/currentClinic'
+import {
+  ClinicContentContext,
+  DEFAULT_CLINIC,
+  setCurrentClinic,
+} from './lib/currentClinic'
+import { buildClinicContent } from './lib/clinicContent'
 import { useAuth } from './hooks/useAuth'
 
 function getHashPathRaw() {
@@ -225,7 +230,11 @@ export default function App() {
   if (route.type === 'dashboard') {
     return (
       <StaffRoute>
-        <OwnerDashboard />
+        <ClinicContentContext.Provider
+          value={ownerClinic ? buildClinicContent(ownerClinic) : null}
+        >
+          <OwnerDashboard />
+        </ClinicContentContext.Provider>
       </StaffRoute>
     )
   }
@@ -233,7 +242,11 @@ export default function App() {
   if (route.type === 'settings') {
     return (
       <StaffRoute>
-        <ClinicSettings />
+        <ClinicContentContext.Provider
+          value={ownerClinic ? buildClinicContent(ownerClinic) : null}
+        >
+          <ClinicSettings />
+        </ClinicContentContext.Provider>
       </StaffRoute>
     )
   }

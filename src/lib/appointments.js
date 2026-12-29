@@ -6,6 +6,7 @@ import {
 } from './currentClinic'
 import { supabase } from './supabase'
 import { getPhoneError } from './phone'
+import { CLINIC_LOGO_BUCKET } from './clinicLogo'
 
 /**
  * Camada de dados de serviços e agendamentos.
@@ -1687,6 +1688,241 @@ export async function updateOwnerClinic(input) {
         code: 'NETWORK_ERROR',
         message:
           'Não foi possível salvar as configurações agora. Verifique sua conexão e tente novamente.',
+      },
+    }
+  }
+}
+
+function mapStorageError(error, fallbackMessage) {
+  const message = String(error?.message ?? '').toLowerCase()
+
+  if (
+    error?.name === 'TypeError' ||
+    message.includes('failed to fetch') ||
+    message.includes('network') ||
+    message.includes('fetch')
+  ) {
+    return {
+      code: 'NETWORK_ERROR',
+      message:
+        'Não foi possível conectar. Verifique sua internet e tente novamente.',
+    }
+  }
+
+  if (
+    message.includes('bucket not found') ||
+    message.includes('bucket does not exist')
+  ) {
+    return {
+      code: 'STORAGE_NOT_READY',
+      message:
+        'O espaço de logos ainda não está configurado. Avise o suporte antes de tentar novamente.',
+    }
+  }
+
+  if (
+    message.includes('payload too large') ||
+    message.includes('exceeded the maximum') ||
+    message.includes('size limit') ||
+    message.includes('too large')
+  ) {
+    return {
+      code: 'FILE_TOO_LARGE',
+      message:
+        'A imagem ficou maior que o limite do espaço de logos. Escolha outra imagem ou reduza o arquivo.',
+    }
+  }
+
+  if (
+    message.includes('mime') ||
+    message.includes('content type') ||
+    message.includes('invalid file')
+  ) {
+    return {
+      code: 'INVALID_FILE_TYPE',
+      message: 'Envie uma imagem PNG, JPG ou WebP.',
+    }
+  }
+
+  if (
+    message.includes('row-level security') ||
+    message.includes('not authorized') ||
+    message.includes('permission') ||
+    error?.status === 403
+  ) {
+    return {
+      code: 'PERMISSION_DENIED',
+      message: 'Você não tem permissão para alterar a logo desta clínica.',
+    }
+  }
+
+  return {
+    code: 'STORAGE_ERROR',
+    message: fallbackMessage,
+  }
+}
+
+function blobToDataUrl(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result ?? ''))
+    reader.onerror = () => reject(new Error('file_read_failed'))
+    reader.readAsDataURL(blob)
+  })
+}
+
+/**
+ * Envia a logo já otimizada para o bucket privado de escrita da clínica.
+ * A RLS do Storage valida que o primeiro segmento do caminho pertence à
+ * clínica da conta autenticada. Retorna { data: { path, publicUrl }, error }.
+ */
+export async function uploadClinicLogo({ path, blob, upsert = false }) {
+  if (!blob || !path) {
+    return errorResult('VALIDATION_ERROR', 'Selecione uma imagem para enviar.')
+  }
+
+  if (!supabase) {
+    try {
+      const publicUrl = await blobToDataUrl(blob)
+      return { data: { path, publicUrl }, error: null }
+    } catch {
+      return errorResult(
+        'STORAGE_ERROR',
+        'Não foi possível preparar a imagem agora. Tente novamente.',
+      )
+    }
+  }
+
+  try {
+    const { error } = await supabase.storage
+      .from(CLINIC_LOGO_BUCKET)
+      .upload(path, blob, {
+        upsert,
+        contentType: blob.type || 'image/webp',
+        cacheControl: '31536000',
+      })
+
+    if (error) {
+      return {
+        data: null,
+        error: mapStorageError(
+          error,
+          'Não foi possível enviar a logo agora. Tente novamente em instantes.',
+        ),
+      }
+    }
+
+    const { data } = supabase.storage
+      .from(CLINIC_LOGO_BUCKET)
+      .getPublicUrl(path)
+
+    return {
+      data: { path, publicUrl: data?.publicUrl ?? '' },
+      error: null,
+    }
+  } catch {
+    return {
+      data: null,
+      error: {
+        code: 'NETWORK_ERROR',
+        message:
+          'Não foi possível enviar a logo agora. Verifique sua conexão e tente novamente.',
+      },
+    }
+  }
+}
+
+/**
+ * Remove um objeto do bucket de logos. Best-effort para limpeza de arquivos
+ * antigos; a clínica só perde a referência depois do update bem-sucedido.
+ */
+export async function removeClinicLogoFile(path) {
+  if (!path) return { data: null, error: null }
+  if (!supabase) return { data: null, error: null }
+
+  try {
+    const { error } = await supabase.storage
+      .from(CLINIC_LOGO_BUCKET)
+      .remove([path])
+
+    if (error) {
+      return {
+        data: null,
+        error: mapStorageError(
+          error,
+          'Não foi possível remover a imagem antiga do espaço de logos.',
+        ),
+      }
+    }
+
+    return { data: null, error: null }
+  } catch {
+    return {
+      data: null,
+      error: {
+        code: 'NETWORK_ERROR',
+        message:
+          'Não foi possível remover a imagem antiga agora. Verifique sua conexão.',
+      },
+    }
+  }
+}
+
+/**
+ * Atualiza somente logo_url da clínica informada (usado no onboarding, onde
+ * a clínica acabou de ser criada e ainda não é a clínica corrente do painel).
+ * A RLS continua garantindo que a conta só altere a própria clínica.
+ */
+export async function setClinicLogo(clinicId, logoUrl) {
+  if (!clinicId) {
+    return errorResult('VALIDATION_ERROR', 'Clínica inválida.')
+  }
+
+  if (!supabase) {
+    const current = getDemoClinic()
+    if (current.id !== clinicId) {
+      return errorResult(
+        'PERMISSION_DENIED',
+        'Você não tem permissão para alterar a logo desta clínica.',
+      )
+    }
+
+    return { data: setDemoClinic({ logo_url: logoUrl }), error: null }
+  }
+
+  try {
+    const { data, error } = await supabase
+      .from('clinics')
+      .update({ logo_url: logoUrl })
+      .eq('id', clinicId)
+      .select('*')
+      .maybeSingle()
+
+    if (error) {
+      return {
+        data: null,
+        error: mapDatabaseError(
+          error,
+          'Não foi possível salvar a logo da clínica agora. Tente novamente em instantes.',
+        ),
+      }
+    }
+
+    if (!data) {
+      return errorResult(
+        'NOT_FOUND',
+        'Não foi possível localizar a clínica para salvar a logo.',
+      )
+    }
+
+    return { data, error: null }
+  } catch {
+    return {
+      data: null,
+      error: {
+        code: 'NETWORK_ERROR',
+        message:
+          'Não foi possível salvar a logo agora. Verifique sua conexão e tente novamente.',
       },
     }
   }

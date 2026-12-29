@@ -9,8 +9,6 @@ import {
   ChevronLeft,
   Copy,
   ExternalLink,
-  Image as ImageIcon,
-  Link2,
   LoaderCircle,
   MapPin,
   MessageCircle,
@@ -21,16 +19,27 @@ import {
   Store,
   Trash2,
 } from 'lucide-react'
+import ClinicLogoUpload from '../components/ClinicLogoUpload'
 import Logo from '../components/Logo'
 import { useAuth } from '../hooks/useAuth'
 import {
   checkClinicSlugAvailable,
   completeOnboarding,
+  removeClinicLogoFile,
+  setClinicLogo,
+  uploadClinicLogo,
 } from '../lib/appointments'
+import {
+  getClinicWordmark,
+} from '../lib/clinicContent'
+import {
+  getClinicLogoStoragePath,
+  getClinicLogoStoragePathFromUrl,
+  optimizeLogoFile,
+} from '../lib/clinicLogo'
 import {
   clearOnboardingDraft,
   getClinicSlugError,
-  isValidLogoUrl,
   loadOnboardingDraft,
   saveOnboardingDraft,
   slugifyClinicName,
@@ -129,7 +138,11 @@ export default function Onboarding() {
   const [error, setError] = useState(null)
   const [slugError, setSlugError] = useState('')
   const [slugStatus, setSlugStatus] = useState('idle')
-  const [logoFailed, setLogoFailed] = useState(false)
+  const [logoFile, setLogoFile] = useState(null)
+  const [logoPreviewUrl, setLogoPreviewUrl] = useState('')
+  const [logoError, setLogoError] = useState('')
+  const [logoWarning, setLogoWarning] = useState('')
+  const [isLogoProcessing, setIsLogoProcessing] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [completedClinic, setCompletedClinic] = useState(null)
   const [copyStatus, setCopyStatus] = useState('')
@@ -152,6 +165,12 @@ export default function Onboarding() {
   useEffect(() => {
     headingRef.current?.focus({ preventScroll: true })
   }, [form.step, completedClinic])
+
+  useEffect(() => {
+    return () => {
+      if (logoPreviewUrl) URL.revokeObjectURL(logoPreviewUrl)
+    }
+  }, [logoPreviewUrl])
 
   function clearFeedback() {
     if (error) setError(null)
@@ -224,10 +243,41 @@ export default function Onboarding() {
     }
   }
 
-  function handleLogoChange(value) {
+  async function handleLogoFile(file) {
     clearFeedback()
-    setLogoFailed(false)
-    updateForm({ logoUrl: value })
+    setLogoError('')
+    setLogoWarning('')
+    setIsLogoProcessing(true)
+
+    try {
+      const { error: optimizeError, logo } = await optimizeLogoFile(file)
+
+      if (optimizeError) {
+        setLogoError(optimizeError)
+        return
+      }
+
+      setLogoFile(logo)
+      setLogoPreviewUrl(URL.createObjectURL(logo.blob))
+
+      if (logo.isTiny) {
+        setLogoWarning(
+          'A imagem tem menos de 64 px em um dos lados. Você pode continuar, mas o logo pode ficar pouco nítido no cabeçalho.',
+        )
+      }
+    } catch {
+      setLogoError('Não foi possível preparar a imagem. Tente novamente.')
+    } finally {
+      setIsLogoProcessing(false)
+    }
+  }
+
+  function handleRemoveLogo() {
+    clearFeedback()
+    setLogoFile(null)
+    setLogoPreviewUrl('')
+    setLogoError('')
+    setLogoWarning('')
   }
 
   function updateService(key, patch) {
@@ -296,7 +346,7 @@ export default function Onboarding() {
   async function handleNext(event) {
     event.preventDefault()
 
-    if (isSubmitting) return
+    if (isSubmitting || isLogoProcessing) return
 
     if (form.step === 1) {
       const salonName = form.salonName.trim()
@@ -320,14 +370,6 @@ export default function Onboarding() {
         return
       }
 
-      if (form.logoUrl.trim() && !isValidLogoUrl(form.logoUrl)) {
-        setError({
-          message:
-            'Informe uma URL https válida para o logo ou deixe o campo em branco.',
-        })
-        return
-      }
-
       await goToStep(3)
     }
   }
@@ -339,7 +381,7 @@ export default function Onboarding() {
       return
     }
 
-    if (isSubmitting) return
+    if (isSubmitting || isLogoProcessing) return
 
     setError(null)
     setEntryError(null)
@@ -354,7 +396,7 @@ export default function Onboarding() {
         instagram: form.instagram,
         location: form.location,
         address: form.address,
-        logoUrl: form.logoUrl,
+        logoUrl: '',
         services: form.services
           .filter((service) => service.selected)
           .map((service) => ({
@@ -403,8 +445,57 @@ export default function Onboarding() {
         return
       }
 
+      let finalClinic = data
+
+      if (logoFile) {
+        const path = getClinicLogoStoragePath(
+          data.id,
+          logoFile.extension,
+          false,
+        )
+        const { data: uploadData, error: uploadError } = await uploadClinicLogo({
+          path,
+          blob: logoFile.blob,
+          upsert: true,
+        })
+
+        if (uploadError) {
+          setError({
+            message:
+              'A clínica foi criada, mas não foi possível enviar a logo. Tente concluir novamente.',
+          })
+          return
+        }
+
+        const { data: logoUpdated, error: logoErrorSave } = await setClinicLogo(
+          data.id,
+          uploadData.publicUrl,
+        )
+
+        if (logoErrorSave) {
+          await removeClinicLogoFile(uploadData.path)
+          setError({
+            message:
+              'A clínica foi criada, mas não foi possível salvar a logo. Tente concluir novamente.',
+          })
+          return
+        }
+
+        finalClinic = logoUpdated ?? {
+          ...data,
+          logo_url: uploadData.publicUrl,
+        }
+
+        const previousLogoPath = getClinicLogoStoragePathFromUrl(
+          data.logo_url,
+        )
+        if (previousLogoPath && previousLogoPath !== uploadData.path) {
+          await removeClinicLogoFile(previousLogoPath)
+        }
+      }
+
       clearOnboardingDraft(user?.id)
-      setCompletedClinic(data)
+      setCompletedClinic(finalClinic)
       setCopyStatus('')
     } catch {
       setError({
@@ -574,9 +665,6 @@ export default function Onboarding() {
       </div>
     )
   }
-
-  const logoUrl = form.logoUrl.trim()
-  const logoIsValid = isValidLogoUrl(form.logoUrl)
 
   return (
     <div className="min-h-screen bg-cream">
@@ -844,55 +932,24 @@ export default function Onboarding() {
                 </div>
 
                 <div>
-                  <label
-                    htmlFor="onboarding-logo"
-                    className="text-xs font-medium tracking-[0.12em] text-muted uppercase"
-                  >
-                    URL do logo <span className="text-muted/70">(opcional)</span>
-                  </label>
-                  <div className="relative">
-                    <Link2
-                      className="pointer-events-none absolute top-1/2 left-4 size-4 -translate-y-1/2 text-muted"
-                      aria-hidden="true"
-                    />
-                    <input
-                      id="onboarding-logo"
-                      type="url"
-                      inputMode="url"
-                      value={form.logoUrl}
-                      onChange={(event) => handleLogoChange(event.target.value)}
-                      placeholder="https://..."
-                      disabled={isSubmitting}
-                      aria-invalid={Boolean(logoUrl) && !logoIsValid}
-                      className={`${inputClasses} pl-11`}
-                    />
-                  </div>
-                  <p className="mt-1.5 text-[0.7rem] leading-relaxed text-muted">
-                    Somente URL https. Sem logo, usamos o emblema e o nome do
-                    salão como fallback.
-                  </p>
-
-                  <div className="mt-3 flex min-h-28 items-center justify-center rounded-2xl border border-dashed border-sand bg-cream/60 p-4">
-                    {logoUrl && logoIsValid && !logoFailed ? (
-                      <img
-                        src={logoUrl}
-                        alt="Prévia do logo do salão"
-                        className="h-20 w-auto max-w-full object-contain"
-                        onError={() => setLogoFailed(true)}
-                      />
-                    ) : (
-                      <div className="flex flex-col items-center gap-2 text-center text-xs text-muted">
-                        <ImageIcon className="size-5" aria-hidden="true" />
-                        <span>
-                          {logoFailed
-                            ? 'Não foi possível carregar a imagem. O fallback com o nome do salão será usado.'
-                            : logoUrl && !logoIsValid
-                              ? 'Informe uma URL https válida para ver a prévia.'
-                              : 'Sem logo. O fallback elegante da página será usado.'}
-                        </span>
-                      </div>
-                    )}
-                  </div>
+                  <ClinicLogoUpload
+                    currentLogoUrl=""
+                    selectedLogo={logoFile}
+                    previewUrl={logoPreviewUrl}
+                    onFileSelect={handleLogoFile}
+                    onRemove={handleRemoveLogo}
+                    isProcessing={isLogoProcessing}
+                    error={logoError}
+                    warning={logoWarning}
+                    fallbackName={
+                      getClinicWordmark({
+                        name: form.salonName,
+                        shortName: '',
+                        tagline: '',
+                      }) || 'Seu salão'
+                    }
+                    disabled={isSubmitting}
+                  />
                 </div>
               </div>
             )}
@@ -1040,7 +1097,7 @@ export default function Onboarding() {
               <button
                 type="button"
                 onClick={handleBack}
-                disabled={form.step === 1 || isSubmitting}
+                disabled={form.step === 1 || isSubmitting || isLogoProcessing}
                 className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full border border-sand bg-white px-5 text-sm font-medium text-ink transition-colors hover:bg-cream disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <ChevronLeft className="size-4" aria-hidden="true" />
@@ -1049,7 +1106,7 @@ export default function Onboarding() {
 
               <button
                 type="submit"
-                disabled={isSubmitting}
+                disabled={isSubmitting || isLogoProcessing}
                 className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-emerald-deep px-6 text-sm font-medium text-ivory shadow-sm transition-colors hover:bg-emerald-mid disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {isSubmitting ? (

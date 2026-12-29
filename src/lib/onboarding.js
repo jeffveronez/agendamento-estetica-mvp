@@ -41,19 +41,6 @@ export function getClinicSlugError(value) {
   return ''
 }
 
-export function isValidLogoUrl(value) {
-  const raw = String(value ?? '').trim()
-  if (!raw) return true
-  if (/\s/.test(raw)) return false
-
-  try {
-    const url = new URL(raw)
-    return url.protocol === 'https:'
-  } catch {
-    return false
-  }
-}
-
 export function createDefaultServiceRows() {
   return DEFAULT_SERVICE_CATALOG.map((service, index) => ({
     key: `model-${index}`,
@@ -75,7 +62,6 @@ export function buildInitialOnboardingState() {
     instagram: '',
     location: '',
     address: '',
-    logoUrl: '',
     services: createDefaultServiceRows(),
   }
 }

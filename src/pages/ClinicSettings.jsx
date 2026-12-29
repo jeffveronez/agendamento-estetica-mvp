@@ -5,18 +5,29 @@ import {
   CheckCircle2,
   Copy,
   ExternalLink,
-  Image as ImageIcon,
   Info,
   LoaderCircle,
   Save,
   Settings,
   ShieldCheck,
 } from 'lucide-react'
+import ClinicLogoUpload from '../components/ClinicLogoUpload'
 import Logo from '../components/Logo'
 import { useAuth } from '../hooks/useAuth'
-import { updateOwnerClinic } from '../lib/appointments'
-import { formatInstagramHandle } from '../lib/clinicContent'
-import { isValidLogoUrl } from '../lib/onboarding'
+import {
+  removeClinicLogoFile,
+  updateOwnerClinic,
+  uploadClinicLogo,
+} from '../lib/appointments'
+import {
+  formatInstagramHandle,
+  getClinicWordmark,
+} from '../lib/clinicContent'
+import {
+  getClinicLogoStoragePath,
+  getClinicLogoStoragePathFromUrl,
+  optimizeLogoFile,
+} from '../lib/clinicLogo'
 import {
   formatPhone,
   getLocalPhone,
@@ -154,7 +165,6 @@ const FIELD_ORDER = [
   'email',
   'location',
   'address',
-  'logoUrl',
 ]
 
 function buildFormFromClinic(clinic) {
@@ -170,7 +180,6 @@ function buildFormFromClinic(clinic) {
     email: String(clinic?.email ?? '').trim(),
     location: String(clinic?.location ?? '').trim(),
     address: String(clinic?.address ?? '').trim(),
-    logoUrl: String(clinic?.logo_url ?? '').trim(),
   }
 }
 
@@ -207,11 +216,6 @@ function validateForm(form) {
     errors.email = 'Informe um e-mail válido ou deixe o campo em branco.'
   }
 
-  if (form.logoUrl.trim() && !isValidLogoUrl(form.logoUrl)) {
-    errors.logoUrl =
-      'Informe uma URL https válida para o logo ou deixe o campo em branco.'
-  }
-
   return errors
 }
 
@@ -225,10 +229,24 @@ export default function ClinicSettings() {
   const [error, setError] = useState(null)
   const [success, setSuccess] = useState(null)
   const [isSaving, setIsSaving] = useState(false)
-  const [logoFailed, setLogoFailed] = useState(false)
+  const [logoFile, setLogoFile] = useState(null)
+  const [logoPreviewUrl, setLogoPreviewUrl] = useState('')
+  const [logoRemoved, setLogoRemoved] = useState(false)
+  const [logoError, setLogoError] = useState('')
+  const [logoWarning, setLogoWarning] = useState('')
+  const [isLogoProcessing, setIsLogoProcessing] = useState(false)
   const [copyStatus, setCopyStatus] = useState('')
 
-  const dirty = JSON.stringify(form) !== JSON.stringify(initialForm)
+  const dirty =
+    JSON.stringify(form) !== JSON.stringify(initialForm) ||
+    Boolean(logoFile) ||
+    logoRemoved
+
+  useEffect(() => {
+    return () => {
+      if (logoPreviewUrl) URL.revokeObjectURL(logoPreviewUrl)
+    }
+  }, [logoPreviewUrl])
 
   useEffect(() => {
     if (!dirty) return undefined
@@ -279,8 +297,6 @@ export default function ClinicSettings() {
   const publicUrl = getPublicUrl(ownerClinic.slug)
   const statusLabel = STATUS_LABELS[ownerClinic.status] ?? ownerClinic.status
   const trialEnd = getTrialEnd(ownerClinic.trial_ends_at)
-  const logoUrl = form.logoUrl.trim()
-  const logoIsValid = isValidLogoUrl(form.logoUrl)
 
   function clearFeedback() {
     if (error) setError(null)
@@ -302,10 +318,6 @@ export default function ClinicSettings() {
       value = formatPhone(rawValue)
     }
 
-    if (key === 'logoUrl') {
-      setLogoFailed(false)
-    }
-
     setForm((current) => ({ ...current, [key]: value }))
   }
 
@@ -316,8 +328,47 @@ export default function ClinicSettings() {
     }))
   }
 
+  async function handleLogoFile(file) {
+    clearFeedback()
+    setLogoError('')
+    setLogoWarning('')
+    setIsLogoProcessing(true)
+
+    try {
+      const { error: optimizeError, logo } = await optimizeLogoFile(file)
+
+      if (optimizeError) {
+        setLogoError(optimizeError)
+        return
+      }
+
+      setLogoFile(logo)
+      setLogoRemoved(false)
+      setLogoPreviewUrl(URL.createObjectURL(logo.blob))
+
+      if (logo.isTiny) {
+        setLogoWarning(
+          'A imagem tem menos de 64 px em um dos lados. Você pode continuar, mas o logo pode ficar pouco nítido no cabeçalho.',
+        )
+      }
+    } catch {
+      setLogoError('Não foi possível preparar a imagem. Tente novamente.')
+    } finally {
+      setIsLogoProcessing(false)
+    }
+  }
+
+  function handleRemoveLogo() {
+    clearFeedback()
+    setLogoFile(null)
+    setLogoPreviewUrl('')
+    setLogoError('')
+    setLogoWarning('')
+    setLogoRemoved(Boolean(ownerClinic.logo_url))
+  }
+
   function handleLeave() {
-    if (isSaving) return
+    if (isSaving || isLogoProcessing) return
 
     if (dirty && !window.confirm(SAVE_CONFIRMATION_MESSAGE)) return
 
@@ -327,7 +378,7 @@ export default function ClinicSettings() {
   async function handleSubmit(event) {
     event.preventDefault()
 
-    if (isSaving || !dirty) return
+    if (isSaving || isLogoProcessing || !dirty) return
 
     const errors = validateForm(form)
 
@@ -347,6 +398,33 @@ export default function ClinicSettings() {
     setSuccess(null)
     setIsSaving(true)
 
+    const existingLogoUrl = ownerClinic.logo_url || ''
+    let uploadedPath = null
+    let nextLogoUrl = existingLogoUrl
+
+    if (logoFile) {
+      const path = getClinicLogoStoragePath(
+        ownerClinic.id,
+        logoFile.extension,
+        true,
+      )
+      const { data: uploadData, error: uploadError } = await uploadClinicLogo({
+        path,
+        blob: logoFile.blob,
+      })
+
+      if (uploadError) {
+        setError({ message: uploadError.message })
+        setIsSaving(false)
+        return
+      }
+
+      uploadedPath = uploadData.path
+      nextLogoUrl = uploadData.publicUrl
+    } else if (logoRemoved) {
+      nextLogoUrl = ''
+    }
+
     const payload = {
       name: form.name.trim(),
       short_name: form.shortName.trim(),
@@ -359,13 +437,16 @@ export default function ClinicSettings() {
       email: form.email.trim(),
       location: form.location.trim(),
       address: form.address.trim(),
-      logo_url: form.logoUrl.trim(),
+      logo_url: nextLogoUrl,
     }
 
     try {
       const { data, error: saveError } = await updateOwnerClinic(payload)
 
       if (saveError) {
+        if (uploadedPath) {
+          await removeClinicLogoFile(uploadedPath)
+        }
         setError({ message: saveError.message })
         return
       }
@@ -373,7 +454,21 @@ export default function ClinicSettings() {
       const savedForm = buildFormFromClinic(data)
       setInitialForm(savedForm)
       setForm(savedForm)
-      setLogoFailed(false)
+
+      const savedLogoUrl = data.logo_url || nextLogoUrl
+      const oldLogoPath = getClinicLogoStoragePathFromUrl(existingLogoUrl)
+      const newLogoPath =
+        uploadedPath || getClinicLogoStoragePathFromUrl(savedLogoUrl)
+
+      if (oldLogoPath && oldLogoPath !== newLogoPath) {
+        await removeClinicLogoFile(oldLogoPath)
+      }
+
+      setLogoFile(null)
+      setLogoPreviewUrl('')
+      setLogoRemoved(false)
+      setLogoError('')
+      setLogoWarning('')
       setSuccess('Configurações salvas. A página pública já está atualizada.')
 
       const { error: refreshError } = await refreshClinic()
@@ -592,74 +687,32 @@ export default function ClinicSettings() {
             <section className="rounded-[2rem] border border-sand/80 bg-ivory p-5 sm:p-7">
               <h2 className="font-display text-2xl text-ink">Logo</h2>
               <p className="mt-1 text-sm leading-relaxed text-muted">
-                Opcional. Use uma URL https; sem logo, a página usa o emblema e
-                o nome da clínica como fallback.
+                Opcional. Envie uma imagem do seu aparelho; sem logo, a página
+                usa o emblema e o nome da clínica como fallback.
               </p>
 
               <div className="mt-5">
-                <label
-                  htmlFor="settings-logoUrl"
-                  className="text-xs font-medium tracking-[0.12em] text-muted uppercase"
-                >
-                  URL do logo <span className="text-muted/70">(opcional)</span>
-                </label>
-                <input
-                  id="settings-logoUrl"
-                  name="logoUrl"
-                  type="url"
-                  inputMode="url"
-                  value={form.logoUrl}
-                  onChange={(event) => handleChange('logoUrl', event.target.value)}
-                  maxLength={500}
-                  placeholder="https://..."
-                  disabled={isSaving}
-                  aria-invalid={Boolean(fieldErrors.logoUrl)}
-                  aria-describedby={
-                    fieldErrors.logoUrl
-                      ? 'settings-logoUrl-error'
-                      : 'settings-logoUrl-help'
+                <ClinicLogoUpload
+                  currentLogoUrl={
+                    logoRemoved ? '' : ownerClinic.logo_url || ''
                   }
-                  className={`${inputClasses} ${
-                    fieldErrors.logoUrl ? 'border-red-300' : 'border-sand'
-                  }`}
+                  selectedLogo={logoFile}
+                  previewUrl={logoPreviewUrl}
+                  onFileSelect={handleLogoFile}
+                  onRemove={handleRemoveLogo}
+                  isProcessing={isLogoProcessing}
+                  error={logoError}
+                  warning={logoWarning}
+                  fallbackName={
+                    getClinicWordmark({
+                      name: form.name,
+                      shortName: form.shortName,
+                      tagline: form.tagline,
+                    }) || 'Sua clínica'
+                  }
+                  fallbackTagline={form.tagline}
+                  disabled={isSaving}
                 />
-                {fieldErrors.logoUrl ? (
-                  <p
-                    id="settings-logoUrl-error"
-                    className="mt-1.5 text-xs text-red-700"
-                  >
-                    {fieldErrors.logoUrl}
-                  </p>
-                ) : (
-                  <p
-                    id="settings-logoUrl-help"
-                    className="mt-1.5 text-[0.7rem] leading-relaxed text-muted"
-                  >
-                    Somente URL https. Sem upload de arquivos.
-                  </p>
-                )}
-
-                <div className="mt-3 flex min-h-28 items-center justify-center rounded-2xl border border-dashed border-sand bg-cream/60 p-4">
-                  {logoUrl && logoIsValid && !logoFailed ? (
-                    <img
-                      src={logoUrl}
-                      alt="Prévia do logo da clínica"
-                      className="h-20 w-auto max-w-full object-contain"
-                      onError={() => setLogoFailed(true)}
-                    />
-                  ) : (
-                    <div className="flex flex-col items-center gap-2 text-center text-xs text-muted">
-                      <ImageIcon className="size-5" aria-hidden="true" />
-                      <span>
-                        {logoFailed
-                          ? 'Não foi possível carregar a imagem. O fallback com o nome da clínica será usado.'
-                          : logoUrl && !logoIsValid
-                            ? 'Informe uma URL https válida para ver a prévia.'
-                            : 'Sem logo. O fallback elegante da página será usado.'}
-                      </span>
-                    </div>
-                  )}
-                </div>
               </div>
             </section>
 
@@ -671,7 +724,7 @@ export default function ClinicSettings() {
               </p>
               <button
                 type="submit"
-                disabled={!dirty || isSaving}
+                disabled={!dirty || isSaving || isLogoProcessing}
                 className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-emerald-deep px-6 text-sm font-medium text-ivory shadow-sm transition-colors hover:bg-emerald-mid disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {isSaving ? (

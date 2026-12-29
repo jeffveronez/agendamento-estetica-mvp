@@ -961,10 +961,108 @@ create policy "schedule_blocks_clinic_update"
   using (public.can_manage_clinic(clinic_id))
   with check (public.can_manage_clinic(clinic_id));
 
+
 create policy "schedule_blocks_clinic_delete"
   on public.schedule_blocks
   for delete
   to authenticated
   using (public.can_manage_clinic(clinic_id));
+
+-- -----------------------------------------------------------------------------
+-- Storage — logos das clínicas
+-- -----------------------------------------------------------------------------
+-- Bucket público apenas para leitura direta da imagem. A listagem fica sem
+-- policy para anon; escrita, atualização, remoção e listagem autenticada são
+-- restritas à pasta <clinic_id>/ da própria dona.
+
+insert into storage.buckets (
+  id,
+  name,
+  public,
+  file_size_limit,
+  allowed_mime_types
+)
+values (
+  'clinic-logos',
+  'clinic-logos',
+  true,
+  5242880,
+  array['image/png', 'image/jpeg', 'image/webp']
+)
+on conflict (id) do update
+set
+  name = excluded.name,
+  public = excluded.public,
+  file_size_limit = excluded.file_size_limit,
+  allowed_mime_types = excluded.allowed_mime_types;
+
+drop policy if exists "clinic_logos_owner_select" on storage.objects;
+create policy "clinic_logos_owner_select"
+  on storage.objects
+  for select
+  to authenticated
+  using (
+    bucket_id = 'clinic-logos'
+    and exists (
+      select 1
+        from public.clinics c
+       where c.id::text = (storage.foldername(storage.objects.name))[1]
+         and c.owner_id = auth.uid()
+    )
+  );
+
+drop policy if exists "clinic_logos_owner_insert" on storage.objects;
+create policy "clinic_logos_owner_insert"
+  on storage.objects
+  for insert
+  to authenticated
+  with check (
+    bucket_id = 'clinic-logos'
+    and exists (
+      select 1
+        from public.clinics c
+       where c.id::text = (storage.foldername(storage.objects.name))[1]
+         and c.owner_id = auth.uid()
+    )
+  );
+
+drop policy if exists "clinic_logos_owner_update" on storage.objects;
+create policy "clinic_logos_owner_update"
+  on storage.objects
+  for update
+  to authenticated
+  using (
+    bucket_id = 'clinic-logos'
+    and exists (
+      select 1
+        from public.clinics c
+       where c.id::text = (storage.foldername(storage.objects.name))[1]
+         and c.owner_id = auth.uid()
+    )
+  )
+  with check (
+    bucket_id = 'clinic-logos'
+    and exists (
+      select 1
+        from public.clinics c
+       where c.id::text = (storage.foldername(storage.objects.name))[1]
+         and c.owner_id = auth.uid()
+    )
+  );
+
+drop policy if exists "clinic_logos_owner_delete" on storage.objects;
+create policy "clinic_logos_owner_delete"
+  on storage.objects
+  for delete
+  to authenticated
+  using (
+    bucket_id = 'clinic-logos'
+    and exists (
+      select 1
+        from public.clinics c
+       where c.id::text = (storage.foldername(storage.objects.name))[1]
+         and c.owner_id = auth.uid()
+    )
+  );
 
 commit;
