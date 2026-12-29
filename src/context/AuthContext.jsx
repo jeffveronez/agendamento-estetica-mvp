@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
-  ACCESS_DENIED_MESSAGE,
   AuthContext,
   DEMO_EMAIL,
   isAuthenticated,
-  isOwnerOrStaff,
 } from './authContext'
+import { getOwnerClinic } from '../lib/appointments'
+import { DEMO_CLINIC } from '../lib/currentClinic'
 import { isSupabaseConfigured, supabase } from '../lib/supabase'
 
 const DEMO_SESSION_KEY = 'lumiere:demo-owner-session'
@@ -217,6 +217,75 @@ function getPasswordResetRedirectUrl() {
   return `${window.location.origin}${window.location.pathname}`
 }
 
+function getSignupRedirectUrl() {
+  if (typeof window === 'undefined') return undefined
+
+  return `${window.location.origin}${window.location.pathname}#/onboarding`
+}
+
+function mapSignupError(error) {
+  const message = (error?.message ?? '').toLowerCase()
+  const status = error?.status
+
+  if (
+    error?.code === 'user_already_exists' ||
+    error?.code === 'email_exists' ||
+    message.includes('already registered') ||
+    message.includes('already exists') ||
+    message.includes('email address')
+  ) {
+    return {
+      code: 'EMAIL_EXISTS',
+      message:
+        'Este e-mail já está cadastrado. Entre no painel para continuar.',
+    }
+  }
+
+  if (message.includes('invalid email') || message.includes('email invalid')) {
+    return {
+      code: 'INVALID_EMAIL',
+      message: 'Informe um e-mail válido para criar sua conta.',
+    }
+  }
+
+  if (message.includes('password')) {
+    return {
+      code: 'WEAK_PASSWORD',
+      message:
+        'A senha não atende aos requisitos. Use pelo menos 8 caracteres.',
+    }
+  }
+
+  if (
+    status === 429 ||
+    message.includes('too many') ||
+    message.includes('rate limit')
+  ) {
+    return {
+      code: 'TOO_MANY_REQUESTS',
+      message: 'Muitas tentativas. Aguarde alguns minutos e tente novamente.',
+    }
+  }
+
+  if (
+    message.includes('failed to fetch') ||
+    message.includes('network') ||
+    message.includes('fetch')
+  ) {
+    return {
+      code: 'NETWORK_ERROR',
+      message:
+        'Não foi possível conectar. Verifique sua internet e tente novamente.',
+    }
+  }
+
+  return {
+    code: 'SIGNUP_ERROR',
+    message:
+      'Não foi possível criar sua conta agora. Tente novamente em instantes.',
+  }
+}
+
 function mapAuthError(error, fallbackMessage) {
   const message = (error?.message ?? '').toLowerCase()
   const status = error?.status
@@ -271,7 +340,46 @@ export function AuthProvider({ children }) {
   const [accessNotice, setAccessNotice] = useState(null)
   const [isPasswordRecovery, setIsPasswordRecovery] = useState(false)
   const [recoveryError, setRecoveryError] = useState(null)
-  const signOutQueuedRef = useRef(false)
+  const [ownerClinic, setOwnerClinic] = useState(() =>
+    isSupabaseConfigured ? null : getDemoUser() ? DEMO_CLINIC : null,
+  )
+  const [isClinicLoading, setIsClinicLoading] = useState(false)
+  const [clinicError, setClinicError] = useState(null)
+  const clinicRequestRef = useRef(0)
+
+  const resetOwnerClinic = useCallback(() => {
+    clinicRequestRef.current += 1
+    setOwnerClinic(null)
+    setClinicError(null)
+    setIsClinicLoading(false)
+  }, [])
+
+  const loadOwnerClinic = useCallback(async () => {
+    if (!supabase) {
+      return { data: null, error: null }
+    }
+
+    const requestId = ++clinicRequestRef.current
+    setIsClinicLoading(true)
+    setClinicError(null)
+
+    const { data, error } = await getOwnerClinic()
+
+    if (requestId !== clinicRequestRef.current) {
+      return { data: null, error: null }
+    }
+
+    if (error) {
+      setOwnerClinic(null)
+      setClinicError(error)
+    } else {
+      setOwnerClinic(data ?? null)
+      setClinicError(null)
+    }
+
+    setIsClinicLoading(false)
+    return { data: error ? null : (data ?? null), error: error ?? null }
+  }, [])
 
   useEffect(() => {
     if (!supabase) return undefined
@@ -321,26 +429,14 @@ export function AuthProvider({ children }) {
       if (cancelled) return
 
       const nextUser = nextSession?.user ?? null
-
-      if (nextUser && !isOwnerOrStaff(nextUser)) {
-        setSession(null)
-        setAccessNotice(ACCESS_DENIED_MESSAGE)
-        requestSignOut()
-        return
-      }
-
       setSession(nextSession)
-      if (nextUser) setAccessNotice(null)
-    }
 
-    function requestSignOut() {
-      if (cancelled || signOutQueuedRef.current) return
-
-      signOutQueuedRef.current = true
-      window.setTimeout(async () => {
-        await discardLocalSupabaseSession()
-        signOutQueuedRef.current = false
-      }, 0)
+      if (nextUser) {
+        setAccessNotice(null)
+        loadOwnerClinic()
+      } else {
+        resetOwnerClinic()
+      }
     }
 
     const { data } = supabase.auth.onAuthStateChange(
@@ -414,12 +510,12 @@ export function AuthProvider({ children }) {
       cancelled = true
       data.subscription.unsubscribe()
     }
-  }, [])
+  }, [loadOwnerClinic, resetOwnerClinic])
 
   const user = demoUser ?? session?.user ?? null
   const role = user?.app_metadata?.role ?? null
   const authenticated = Boolean(demoUser) || isAuthenticated(session)
-  const ownerOrStaff = isOwnerOrStaff(user)
+  const ownerOrStaff = Boolean(ownerClinic)
 
   async function signIn(email, password) {
     setAccessNotice(null)
@@ -446,25 +542,12 @@ export function AuthProvider({ children }) {
         }
       }
 
-      if (!isOwnerOrStaff(data.user)) {
-        setSession(null)
-        setAccessNotice(ACCESS_DENIED_MESSAGE)
-
-        await discardLocalSupabaseSession()
-
-        return {
-          error: {
-            code: 'NOT_STAFF',
-            message: ACCESS_DENIED_MESSAGE,
-          },
-        }
-      }
-
       persistRecoverySession(false)
       setIsPasswordRecovery(false)
       setRecoveryError(null)
       setSession(data.session ?? null)
       setAccessNotice(null)
+      loadOwnerClinic()
       return { error: null }
     } catch {
       return {
@@ -472,6 +555,78 @@ export function AuthProvider({ children }) {
           code: 'NETWORK_ERROR',
           message:
             'Não foi possível conectar. Verifique sua internet e tente novamente.',
+        },
+      }
+    }
+  }
+
+  async function signUp(fullName, email, password) {
+    setAccessNotice(null)
+
+    if (!supabase) {
+      return {
+        error: {
+          code: 'DEMO_MODE',
+          message:
+            'O cadastro de salões está disponível apenas com o Supabase configurado.',
+        },
+      }
+    }
+
+    try {
+      const { data, error } = await supabase.auth.signUp({
+        email: email.trim(),
+        password,
+        options: {
+          data: { full_name: fullName.trim() },
+          emailRedirectTo: getSignupRedirectUrl(),
+        },
+      })
+
+      if (error) {
+        return { error: mapSignupError(error) }
+      }
+
+      if (
+        data?.user &&
+        Array.isArray(data.user.identities) &&
+        data.user.identities.length === 0
+      ) {
+        return {
+          error: {
+            code: 'EMAIL_EXISTS',
+            message:
+              'Este e-mail já está cadastrado. Entre no painel para continuar.',
+          },
+        }
+      }
+
+      if (!data?.session) {
+        return {
+          error: null,
+          requiresEmailConfirmation: true,
+          user: data?.user ?? null,
+        }
+      }
+
+      persistRecoverySession(false)
+      setIsPasswordRecovery(false)
+      setRecoveryError(null)
+      setSession(data.session)
+      setAccessNotice(null)
+      loadOwnerClinic()
+
+      return {
+        error: null,
+        requiresEmailConfirmation: false,
+        user: data.user ?? null,
+      }
+    } catch {
+      return {
+        error: {
+          code: 'NETWORK_ERROR',
+          message:
+            'Não foi possível criar sua conta. Verifique sua conexão e tente novamente.',
         },
       }
     }
@@ -553,6 +708,7 @@ export function AuthProvider({ children }) {
       setRecoveryError(null)
       setSession(null)
       setAccessNotice(null)
+      resetOwnerClinic()
       await discardLocalSupabaseSession()
 
       return { error: null }
@@ -573,6 +729,7 @@ export function AuthProvider({ children }) {
     setRecoveryError(null)
     setSession(null)
     setAccessNotice(null)
+    resetOwnerClinic()
     await discardLocalSupabaseSession()
     return { error: null }
   }
@@ -591,6 +748,10 @@ export function AuthProvider({ children }) {
     persistDemoUser(true)
     setDemoUser(DEMO_USER)
     setAccessNotice(null)
+    clinicRequestRef.current += 1
+    setOwnerClinic(DEMO_CLINIC)
+    setClinicError(null)
+    setIsClinicLoading(false)
     return { error: null }
   }
 
@@ -612,6 +773,7 @@ export function AuthProvider({ children }) {
     setIsPasswordRecovery(false)
     setRecoveryError(null)
     persistDemoUser(false)
+    resetOwnerClinic()
     return { error: null }
   }
 
@@ -626,6 +788,11 @@ export function AuthProvider({ children }) {
         isOwnerOrStaff: ownerOrStaff,
         isStaff: ownerOrStaff,
         isDemoMode: !isSupabaseConfigured,
+        ownerClinic,
+        isClinicLoading,
+        clinicError,
+        refreshClinic: loadOwnerClinic,
+        signUp,
         isPasswordRecovery,
         recoveryError,
         accessNotice,

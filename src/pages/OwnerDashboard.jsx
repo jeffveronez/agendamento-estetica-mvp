@@ -45,11 +45,23 @@ import { isSupabaseConfigured } from '../lib/supabase'
 import { useAuth } from '../hooks/useAuth'
 
 const currentYear = new Date().getFullYear()
+const trialDateFormatter = new Intl.DateTimeFormat('pt-BR', {
+  day: '2-digit',
+  month: '2-digit',
+  timeZone: 'America/Sao_Paulo',
+})
+
+function formatTrialEnd(value) {
+  if (!value) return ''
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? '' : trialDateFormatter.format(date)
+}
+
 const ACTIVE_SUMMARY_STATUSES = ['pending', 'confirmed', 'completed']
 const CONFIRMED_REVENUE_STATUSES = ['confirmed', 'completed']
 
 export default function OwnerDashboard() {
-  const { signOut } = useAuth()
+  const { signOut, ownerClinic } = useAuth()
   const today = getClinicNow().date
   const demoDate = getDefaultBookingDate()
   const [date, setDate] = useState(() =>
@@ -486,6 +498,13 @@ export default function OwnerDashboard() {
               Acompanhe o dia, confirme atendimentos e veja a receita estimada
               em um só lugar.
             </p>
+            {ownerClinic?.status === 'trial' &&
+              formatTrialEnd(ownerClinic.trial_ends_at) && (
+                <p className="mt-2 text-xs text-muted">
+                  Período de teste até{' '}
+                  {formatTrialEnd(ownerClinic.trial_ends_at)}.
+                </p>
+              )}
           </div>
 
           <span className="inline-flex w-fit items-center gap-2 rounded-full border border-sand bg-ivory px-3.5 py-2 text-[0.7rem] text-muted">
@@ -895,7 +914,7 @@ export default function OwnerDashboard() {
 
       <footer className="mt-4 border-t border-sand/80 bg-ivory">
         <div className="container-page flex flex-col gap-2 py-6 text-xs text-muted sm:flex-row sm:items-center sm:justify-between">
-          <p>© {currentYear}{` ${clinicContent.name} · Painel do dono`}</p>
+          <p>© {currentYear}{` ${ownerClinic?.name || clinicContent.name} · Painel do dono`}</p>
           <span className="inline-flex items-center gap-1.5">
             <Lock className="size-3.5" aria-hidden="true" />
             {isSupabaseConfigured

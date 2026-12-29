@@ -43,6 +43,7 @@ export default function DetailsStep({
   const isServerError = ['SERVER_ERROR', 'DATABASE_ERROR'].includes(
     submitError?.code,
   )
+  const isAuthenticatedVisitor = submitError?.code === 'AUTHENTICATED_VISITOR'
 
   return (
     <div>
@@ -96,7 +97,9 @@ export default function DetailsStep({
                   <p className="font-medium">
                     {submitError.code === 'SLOT_CONFLICT'
                       ? 'Esse horário acabou de ser reservado'
-                      : isThrottleError
+                      : isAuthenticatedVisitor
+                        ? 'Conta logada'
+                        : isThrottleError
                         ? 'Aguarde um momento'
                         : isNetworkError
                           ? 'Falha de conexão'

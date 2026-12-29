@@ -24,6 +24,33 @@
  */
 export const CONFIRMATION_TIME_TEXT = 'normalmente assim que possível'
 
+/**
+ * Catálogo modelo usado no onboarding. É a única fonte no código para os
+ * quatro serviços iniciais; a cópia escolhida pela dona é gravada na clínica.
+ */
+export const DEFAULT_SERVICE_CATALOG = Object.freeze([
+  {
+    name: 'Limpeza de pele profunda',
+    durationMinutes: 60,
+    price: 180,
+  },
+  {
+    name: 'Peeling de diamante',
+    durationMinutes: 50,
+    price: 220,
+  },
+  {
+    name: 'Microagulhamento',
+    durationMinutes: 75,
+    price: 350,
+  },
+  {
+    name: 'Drenagem linfática',
+    durationMinutes: 60,
+    price: 160,
+  },
+])
+
 export const clinicContent = {
   // AJUSTE AQUI — nome completo da clínica. É usado em títulos, rodapé,
   // login e painel.

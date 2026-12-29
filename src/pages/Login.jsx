@@ -31,7 +31,7 @@ const loginAccessText = `Acesso exclusivo da equipe ${clinicWordmark} para acomp
 const inputClasses =
   'w-full rounded-xl border border-sand bg-white px-4 py-3 text-sm text-ink placeholder:text-muted/50 transition-colors focus:border-emerald-mid focus:ring-2 focus:ring-emerald-soft focus:outline-none'
 
-function AuthAside() {
+export function AuthAside() {
   return (
     <aside className="relative hidden overflow-hidden bg-emerald-deep p-10 text-ivory lg:flex lg:flex-col lg:justify-between">
       <div
@@ -900,6 +900,16 @@ export default function Login() {
                 {isSubmitting ? 'Entrando...' : 'Entrar no painel'}
               </button>
             </form>
+
+            <p className="mt-6 text-center text-xs leading-relaxed text-muted">
+              Ainda não tem conta?{' '}
+              <a
+                href="#/cadastro"
+                className="font-medium text-emerald-deep underline-offset-4 transition-colors hover:text-emerald-mid hover:underline"
+              >
+                Cadastre seu salão
+              </a>
+            </p>
 
             {isDemoMode && (
               <p className="mt-4 text-[0.7rem] leading-relaxed text-muted">

@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import AuthLoadingScreen from './components/AuthLoadingScreen'
 import StaffRoute from './components/StaffRoute'
 import PublicClinicPage from './pages/PublicClinicPage'
 import Login from './pages/Login'
 import OwnerDashboard from './pages/OwnerDashboard'
+import Onboarding from './pages/Onboarding'
+import Signup from './pages/Signup'
 import { DEFAULT_CLINIC, setCurrentClinic } from './lib/currentClinic'
 import { useAuth } from './hooks/useAuth'
 
@@ -29,7 +31,11 @@ function normalizeHashRoute() {
       ? '#/login'
       : path === 'painel'
         ? '#/painel'
-        : null
+        : path === 'cadastro'
+          ? '#/cadastro'
+          : path === 'onboarding'
+            ? '#/onboarding'
+            : null
 
   if (!canonicalHash || window.location.hash === canonicalHash) {
     return
@@ -53,6 +59,22 @@ function getRoute() {
   if (path === 'login') return { type: 'login', slug: null, key: 'login' }
   if (path === 'painel') {
     return { type: 'dashboard', slug: null, key: 'dashboard' }
+  }
+  if (path === 'cadastro') {
+    return { type: 'signup', slug: null, key: 'signup' }
+  }
+  if (path === 'onboarding') {
+    return { type: 'onboarding', slug: null, key: 'onboarding' }
+  }
+
+  // Callback de confirmação de e-mail do Supabase: depois de detectSessionInUrl
+  // consumir os tokens, a usuária sem clínica precisa cair no onboarding.
+  if (
+    window.location.hash.includes('access_token=') ||
+    window.location.hash.includes('refresh_token=') ||
+    window.location.hash.includes('type=signup')
+  ) {
+    return { type: 'onboarding', slug: null, key: 'onboarding-callback' }
   }
 
   if (path.startsWith('s/')) {
@@ -80,8 +102,11 @@ function isSameRoute(current, next) {
 export default function App() {
   const {
     isAuthenticated,
-    isOwnerOrStaff,
     isLoading,
+    isClinicLoading,
+    ownerClinic,
+    clinicError,
+    refreshClinic,
     isPasswordRecovery,
   } = useAuth()
   const [route, setRoute] = useState(getRoute)
@@ -115,16 +140,44 @@ export default function App() {
   }, [route, isPasswordRecovery])
 
   useEffect(() => {
-    if (
-      route.type === 'login' &&
-      !isLoading &&
-      !isPasswordRecovery &&
-      isAuthenticated &&
-      isOwnerOrStaff
-    ) {
-      window.location.replace('#/painel')
+    if (isLoading || isPasswordRecovery || isClinicLoading || clinicError) return
+
+    if (!isAuthenticated) {
+      if (route.type === 'onboarding') {
+        window.location.replace('#/login')
+      }
+      return
     }
-  }, [route, isLoading, isAuthenticated, isOwnerOrStaff, isPasswordRecovery])
+
+    if (ownerClinic) {
+      if (
+        route.type === 'login' ||
+        route.type === 'signup' ||
+        route.type === 'onboarding'
+      ) {
+        window.location.replace('#/painel')
+      }
+      return
+    }
+
+    if (route.type === 'login' || route.type === 'signup') {
+      window.location.replace('#/onboarding')
+    }
+  }, [
+    route,
+    isLoading,
+    isPasswordRecovery,
+    isClinicLoading,
+    isAuthenticated,
+    ownerClinic,
+    clinicError,
+  ])
+
+  useLayoutEffect(() => {
+    if (ownerClinic && route.type === 'dashboard') {
+      setCurrentClinic(ownerClinic)
+    }
+  }, [ownerClinic, route.type])
 
   if (isPasswordRecovery) {
     if (isLoading) {
@@ -136,6 +189,32 @@ export default function App() {
     return <Login />
   }
 
+  if (
+    isAuthenticated &&
+    clinicError &&
+    ['dashboard', 'login', 'signup', 'onboarding'].includes(route.type)
+  ) {
+    return (
+      <main className="grid min-h-screen place-items-center bg-cream px-6 text-center">
+        <div className="w-full max-w-md rounded-3xl border border-sand/80 bg-ivory p-8">
+          <h1 className="font-display text-3xl text-ink">
+            Não foi possível verificar sua clínica.
+          </h1>
+          <p className="mt-3 text-sm leading-relaxed text-muted">
+            {clinicError.message}
+          </p>
+          <button
+            type="button"
+            onClick={() => refreshClinic()}
+            className="mt-6 inline-flex items-center justify-center rounded-full bg-emerald-deep px-5 py-3 text-sm font-medium text-ivory transition-colors hover:bg-emerald-mid"
+          >
+            Tentar novamente
+          </button>
+        </div>
+      </main>
+    )
+  }
+
   if (route.type === 'dashboard') {
     return (
       <StaffRoute>
@@ -145,12 +224,45 @@ export default function App() {
   }
 
   if (route.type === 'login') {
-    if (isLoading) return <AuthLoadingScreen />
-    if (isAuthenticated && isOwnerOrStaff) {
-      return <AuthLoadingScreen label="Abrindo o painel..." />
+    if (isLoading || isClinicLoading) return <AuthLoadingScreen />
+    if (isAuthenticated) {
+      return (
+        <AuthLoadingScreen
+          label={
+            ownerClinic ? 'Abrindo o painel...' : 'Abrindo seu onboarding...'
+          }
+        />
+      )
     }
 
     return <Login />
+  }
+
+  if (route.type === 'signup') {
+    if (isLoading || isClinicLoading) return <AuthLoadingScreen />
+    if (isAuthenticated) {
+      return (
+        <AuthLoadingScreen
+          label={
+            ownerClinic ? 'Abrindo o painel...' : 'Abrindo seu onboarding...'
+          }
+        />
+      )
+    }
+
+    return <Signup />
+  }
+
+  if (route.type === 'onboarding') {
+    if (isLoading || isClinicLoading) return <AuthLoadingScreen />
+    if (!isAuthenticated) {
+      return <AuthLoadingScreen label="Redirecionando para o login..." />
+    }
+    if (ownerClinic) {
+      return <AuthLoadingScreen label="Abrindo o painel..." />
+    }
+
+    return <Onboarding />
   }
 
   return <PublicClinicPage key={route.key} slug={route.slug} />

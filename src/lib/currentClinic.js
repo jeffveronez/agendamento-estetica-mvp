@@ -25,7 +25,7 @@ const PUBLIC_CLINIC_COLUMNS =
 
 const ACTIVE_CLINIC_STATUSES = ['trial', 'active']
 
-const DEMO_CLINIC = Object.freeze({
+export const DEMO_CLINIC = Object.freeze({
   id: DEFAULT_CLINIC.id,
   slug: DEFAULT_CLINIC.slug,
   name: clinicContent.name,

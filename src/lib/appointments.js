@@ -1480,3 +1480,230 @@ export async function createManualAppointment(input) {
 
   return { data: appointment, error: null }
 }
+
+// -----------------------------------------------------------------------------
+// Clínica da conta e onboarding self-service
+// -----------------------------------------------------------------------------
+
+function mapOnboardingError(error, fallbackMessage) {
+  const message = String(error?.message ?? '')
+  const normalized = message.toLowerCase()
+
+  if (
+    error?.name === 'TypeError' ||
+    normalized.includes('failed to fetch') ||
+    normalized.includes('network') ||
+    normalized.includes('fetch')
+  ) {
+    return {
+      code: 'NETWORK_ERROR',
+      message:
+        'Não foi possível conectar. Verifique sua internet e tente novamente.',
+    }
+  }
+
+  if (
+    error?.code === '23505' ||
+    normalized.includes('slug_taken') ||
+    normalized.includes('duplicate key')
+  ) {
+    return {
+      code: 'SLUG_TAKEN',
+      message:
+        'Este endereço já está em uso. Escolha outro slug para sua página.',
+    }
+  }
+
+  if (normalized.includes('invalid_slug')) {
+    return {
+      code: 'INVALID_SLUG',
+      message:
+        'Use de 3 a 40 caracteres, com letras minúsculas, números e hífens.',
+    }
+  }
+
+  if (normalized.includes('invalid_whatsapp')) {
+    return {
+      code: 'INVALID_WHATSAPP',
+      message: 'Informe um WhatsApp válido com DDD.',
+    }
+  }
+
+  if (normalized.includes('invalid_logo_url')) {
+    return {
+      code: 'INVALID_LOGO_URL',
+      message: 'Informe uma URL https válida para o logo ou deixe em branco.',
+    }
+  }
+
+  if (normalized.includes('invalid_services')) {
+    return {
+      code: 'INVALID_SERVICES',
+      message:
+        'Revise os serviços: nome, duração e preço precisam ser válidos.',
+    }
+  }
+
+  if (
+    normalized.includes('auth_required') ||
+    error?.code === '42501' ||
+    error?.code === 'PGRST301'
+  ) {
+    return {
+      code: 'AUTH_REQUIRED',
+      message: 'Entre novamente na sua conta para continuar.',
+    }
+  }
+
+  return {
+    code: 'ONBOARDING_ERROR',
+    message: fallbackMessage,
+  }
+}
+
+/**
+ * Clínica vinculada à conta autenticada (RPC get_owner_clinic).
+ * Retorna { data: clinic | null, error }.
+ */
+export async function getOwnerClinic() {
+  if (!supabase) {
+    return {
+      data: null,
+      error: {
+        code: 'DEMO_MODE',
+        message: 'A clínica da conta está disponível apenas com o Supabase configurado.',
+      },
+    }
+  }
+
+  try {
+    const { data, error } = await supabase.rpc('get_owner_clinic')
+
+    if (error) {
+      return {
+        data: null,
+        error: mapDatabaseError(
+          error,
+          'Não foi possível verificar a clínica da sua conta.',
+        ),
+      }
+    }
+
+    return {
+      data: Array.isArray(data) ? (data[0] ?? null) : (data ?? null),
+      error: null,
+    }
+  } catch {
+    return {
+      data: null,
+      error: {
+        code: 'NETWORK_ERROR',
+        message:
+          'Não foi possível verificar a clínica da sua conta. Verifique sua conexão e tente novamente.',
+      },
+    }
+  }
+}
+
+/**
+ * Consulta pública (autenticada) se um slug está disponível.
+ * Retorna { data: boolean, error }.
+ */
+export async function checkClinicSlugAvailable(slug) {
+  if (!supabase) {
+    return {
+      data: false,
+      error: {
+        code: 'DEMO_MODE',
+        message: 'O cadastro de salões está disponível com o Supabase configurado.',
+      },
+    }
+  }
+
+  try {
+    const { data, error } = await supabase.rpc('clinic_slug_available', {
+      p_slug: String(slug ?? '').trim(),
+    })
+
+    if (error) {
+      return {
+        data: false,
+        error: mapOnboardingError(
+          error,
+          'Não foi possível verificar a disponibilidade do endereço.',
+        ),
+      }
+    }
+
+    return { data: data === true, error: null }
+  } catch {
+    return {
+      data: false,
+      error: {
+        code: 'NETWORK_ERROR',
+        message:
+          'Não foi possível verificar a disponibilidade do endereço. Verifique sua conexão e tente novamente.',
+      },
+    }
+  }
+}
+
+/**
+ * Cria a clínica em trial de 14 dias e seus serviços em uma única RPC
+ * transacional. A repetição é idempotente no banco e devolve a clínica atual.
+ */
+export async function completeOnboarding(input) {
+  if (!supabase) {
+    return {
+      data: null,
+      error: {
+        code: 'DEMO_MODE',
+        message: 'O cadastro de salões está disponível com o Supabase configurado.',
+      },
+    }
+  }
+
+  const services = Array.isArray(input?.services) ? input.services : []
+
+  try {
+    const { data, error } = await supabase.rpc('complete_onboarding', {
+      p_owner_name: input?.ownerName ?? '',
+      p_salon_name: input?.salonName ?? '',
+      p_slug: input?.slug ?? '',
+      p_whatsapp: input?.whatsapp ?? '',
+      p_instagram: input?.instagram ?? '',
+      p_location: input?.location ?? '',
+      p_address: input?.address ?? '',
+      p_logo_url: input?.logoUrl ?? '',
+      p_services: services.map((service) => ({
+        name: service.name,
+        duration_minutes: service.durationMinutes,
+        price: service.price,
+      })),
+    })
+
+    if (error) {
+      return {
+        data: null,
+        error: mapOnboardingError(
+          error,
+          'Não foi possível concluir o cadastro agora. Tente novamente em instantes.',
+        ),
+      }
+    }
+
+    return {
+      data: Array.isArray(data) ? (data[0] ?? null) : (data ?? null),
+      error: null,
+    }
+  } catch {
+    return {
+      data: null,
+      error: {
+        code: 'NETWORK_ERROR',
+        message:
+          'Não foi possível concluir o cadastro agora. Verifique sua conexão e tente novamente.',
+      },
+    }
+  }
+}

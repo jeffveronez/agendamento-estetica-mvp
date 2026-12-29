@@ -6,6 +6,7 @@ import {
 } from '../../lib/appointments'
 import { getBookingDateRange, getDefaultBookingDate } from '../../lib/booking'
 import { getPhoneError } from '../../lib/phone'
+import { useAuth } from '../../hooks/useAuth'
 import BookingConfirmation from './BookingConfirmation'
 import DetailsStep from './DetailsStep'
 import ScheduleStep from './ScheduleStep'
@@ -122,6 +123,8 @@ const FIELD_IDS = {
 }
 
 export default function BookingSection({ preselectedServiceId = '' }) {
+  const { isAuthenticated, isDemoMode, signOut } = useAuth()
+  const requiresVisitor = isAuthenticated && !isDemoMode
   const [step, setStep] = useState(1)
   const [services, setServices] = useState([])
   const [servicesStatus, setServicesStatus] = useState('loading')
@@ -357,6 +360,15 @@ export default function BookingSection({ preselectedServiceId = '' }) {
 
     if (isSubmitting || submitLockRef.current) return
 
+    if (requiresVisitor) {
+      setSubmitError({
+        code: 'AUTHENTICATED_VISITOR',
+        message:
+          'Você está logada. Saia da conta para enviar uma solicitação como cliente ou abra este link em uma janela anônima.',
+      })
+      return
+    }
+
     if (!selectedService || !date || !selectedTime) {
       setSubmitError({
         code: 'VALIDATION_ERROR',
@@ -460,6 +472,25 @@ export default function BookingSection({ preselectedServiceId = '' }) {
             atendimento pelo telefone ou WhatsApp.
           </p>
         </div>
+
+        {requiresVisitor && (
+          <div
+            role="status"
+            className="mx-auto mt-8 flex max-w-5xl flex-col gap-3 rounded-2xl border border-gold/40 bg-gold-soft/40 p-4 text-sm text-emerald-deep sm:flex-row sm:items-center sm:justify-between"
+          >
+            <p className="leading-relaxed">
+              Você está logada. Para fazer uma solicitação como cliente, saia
+              da conta ou abra este link em uma janela anônima.
+            </p>
+            <button
+              type="button"
+              onClick={() => signOut()}
+              className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-full border border-emerald-deep bg-white px-4 text-xs font-medium text-emerald-deep transition-colors hover:bg-cream"
+            >
+              Sair da conta
+            </button>
+          </div>
+        )}
 
         <div
           ref={cardRef}
