@@ -64,6 +64,7 @@ create table if not exists public.services (
   duration_minutes integer not null,
   price numeric(10, 2) not null,
   active boolean not null default true,
+  image_key text,
   created_at timestamptz not null default now(),
   clinic_id uuid not null
     references public.clinics (id) on delete restrict,

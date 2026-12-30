@@ -12,7 +12,10 @@ import ServiceImage from './ServiceImage'
 function ServiceCard({ service, onSelectService }) {
   return (
     <article className="group relative flex flex-col rounded-3xl border border-sand/80 bg-ivory p-6 transition duration-300 hover:-translate-y-1 hover:border-emerald-mid/25 hover:shadow-xl hover:shadow-emerald-deep/5">
-      <ServiceImage serviceName={service.name} />
+      <ServiceImage
+        serviceName={service.name}
+        imageKey={service.image_key}
+      />
 
       <h3 className="mt-6 font-display text-2xl leading-tight text-ink">
         {service.name}

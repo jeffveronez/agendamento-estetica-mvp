@@ -7,6 +7,7 @@ import {
 import { supabase } from './supabase'
 import { getPhoneError } from './phone'
 import { CLINIC_LOGO_BUCKET } from './clinicLogo'
+import { isValidServiceImageKey } from './serviceImages'
 
 /**
  * Camada de dados de serviços e agendamentos.
@@ -44,6 +45,7 @@ const INITIAL_MOCK_SERVICES = [
     duration_minutes: 60,
     price: 180,
     active: true,
+    image_key: null,
     created_at: '2026-01-01T12:00:00.000Z',
   },
   {
@@ -53,6 +55,7 @@ const INITIAL_MOCK_SERVICES = [
     duration_minutes: 50,
     price: 220,
     active: true,
+    image_key: null,
     created_at: '2026-01-01T12:00:00.000Z',
   },
   {
@@ -62,6 +65,7 @@ const INITIAL_MOCK_SERVICES = [
     duration_minutes: 75,
     price: 350,
     active: true,
+    image_key: null,
     created_at: '2026-01-01T12:00:00.000Z',
   },
   {
@@ -71,6 +75,7 @@ const INITIAL_MOCK_SERVICES = [
     duration_minutes: 60,
     price: 160,
     active: true,
+    image_key: null,
     created_at: '2026-01-01T12:00:00.000Z',
   },
   {
@@ -80,6 +85,7 @@ const INITIAL_MOCK_SERVICES = [
     duration_minutes: 60,
     price: 280,
     active: false,
+    image_key: null,
     created_at: '2026-01-01T12:00:00.000Z',
   },
 ]
@@ -91,7 +97,8 @@ let mockSequence = 0
 let mockBlockSequence = 0
 let mockServiceSequence = 0
 
-const SERVICE_COLUMNS = 'id, name, duration_minutes, price, active, created_at'
+const SERVICE_COLUMNS =
+  'id, name, duration_minutes, price, active, image_key, created_at'
 
 const clinicClock = new Intl.DateTimeFormat('en-GB', {
   timeZone: CLINIC_TIME_ZONE,
@@ -513,6 +520,20 @@ function parseServicePayload(input, { requireAll = false } = {}) {
     payload.active = input?.active === undefined ? true : input.active === true
   }
 
+  if (requireAll || input?.image_key !== undefined) {
+    const imageKey = String(input?.image_key ?? '').trim()
+    if (!imageKey) {
+      payload.image_key = null
+    } else if (!isValidServiceImageKey(imageKey)) {
+      return errorResult(
+        'VALIDATION_ERROR',
+        'Escolha uma imagem válida da galeria.',
+      )
+    } else {
+      payload.image_key = imageKey
+    }
+  }
+
   if (!requireAll && Object.keys(payload).length === 0) {
     return errorResult('VALIDATION_ERROR', 'Informe ao menos um campo do serviço.')
   }
@@ -560,7 +581,7 @@ export async function listAllServices() {
 /**
  * Cria um serviço. Requer staff autenticado no modo Supabase.
  *
- * @param {{ name: string, duration_minutes: number, price: number|string, active?: boolean }} input
+ * @param {{ name: string, duration_minutes: number, price: number|string, active?: boolean, image_key?: string|null }} input
  * @returns {Promise<{ data: object|null, error: object|null }>}
  */
 export async function createService(input) {

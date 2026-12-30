@@ -1,26 +1,20 @@
 import { useState } from 'react'
-import {
-  DEFAULT_SERVICE_IMAGE,
-  getServiceImage,
-} from '../lib/serviceImages'
+import { getServiceImageCandidates } from '../lib/serviceImages'
 
-export default function ServiceImage({ serviceName, className = '' }) {
+export default function ServiceImage({
+  serviceName,
+  imageKey,
+  className = '',
+}) {
   const label = String(serviceName ?? 'Serviço').trim() || 'Serviço'
-  const image = getServiceImage(serviceName)
-  const fallbackImage = DEFAULT_SERVICE_IMAGE
-  const [failedImage, setFailedImage] = useState('')
-  const [fallbackFailed, setFallbackFailed] = useState(false)
-
+  const candidates = getServiceImageCandidates({ serviceName, imageKey })
+  const [failedSources, setFailedSources] = useState([])
   const source =
-    failedImage === image
-      ? image === fallbackImage
-        ? ''
-        : fallbackImage
-      : image
+    candidates.find((candidate) => !failedSources.includes(candidate)) ?? ''
 
   const wrapperClasses = `relative aspect-[16/10] w-full overflow-hidden rounded-2xl border border-sand/70 bg-cream ${className}`
 
-  if (!source || (fallbackFailed && source === fallbackImage)) {
+  if (!source) {
     return (
       <div
         className={wrapperClasses}
@@ -45,11 +39,9 @@ export default function ServiceImage({ serviceName, className = '' }) {
         decoding="async"
         className="h-full w-full object-cover"
         onError={() => {
-          if (source === image && image !== fallbackImage) {
-            setFailedImage(image)
-          } else {
-            setFallbackFailed(true)
-          }
+          setFailedSources((current) =>
+            current.includes(source) ? current : [...current, source],
+          )
         }}
       />
     </div>

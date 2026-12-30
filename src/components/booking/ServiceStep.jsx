@@ -114,7 +114,10 @@ export default function ServiceStep({
                       className="sr-only"
                     />
 
-                    <ServiceImage serviceName={service.name} />
+                    <ServiceImage
+                      serviceName={service.name}
+                      imageKey={service.image_key}
+                    />
 
                     {isSelected && (
                       <span className="absolute top-4 right-4 z-10 flex size-5 items-center justify-center rounded-full bg-emerald-deep text-ivory">

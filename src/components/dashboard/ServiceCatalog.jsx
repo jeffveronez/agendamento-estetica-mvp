@@ -21,12 +21,15 @@ import {
   updateService,
 } from '../../lib/appointments'
 import { formatDuration, formatPrice } from '../../lib/format'
+import { normalizeServiceImageKey } from '../../lib/serviceImages'
+import ServiceImagePicker from './ServiceImagePicker'
 
 const EMPTY_FORM = {
   name: '',
   duration_minutes: '60',
   price: '',
   active: true,
+  image_key: '',
 }
 
 const inputClasses =
@@ -103,6 +106,7 @@ export default function ServiceCatalog() {
       duration_minutes: String(service.duration_minutes),
       price: String(service.price).replace('.', ','),
       active: service.active,
+      image_key: normalizeServiceImageKey(service.image_key),
     })
     setFormError(null)
     setFeedback(null)
@@ -135,6 +139,7 @@ export default function ServiceCatalog() {
       duration_minutes: form.duration_minutes,
       price: form.price,
       active: form.active,
+      image_key: form.image_key || null,
     }
 
     try {
@@ -228,9 +233,9 @@ export default function ServiceCatalog() {
             Serviços da clínica
           </h2>
           <p className="mt-1 max-w-xl text-xs leading-relaxed text-muted">
-            Cadastre e edite nome, duração, preço e disponibilidade. Serviços
-            com histórico não são apagados; desative-os para ocultar do
-            agendamento público.
+            Cadastre e edite nome, imagem, duração, preço e disponibilidade.
+            Serviços com histórico não são apagados; desative-os para ocultar
+            do agendamento público.
           </p>
         </div>
 
@@ -387,6 +392,14 @@ export default function ServiceCatalog() {
                   className={`${inputClasses} pl-10`}
                 />
               </div>
+            </div>
+
+            <div className="sm:col-span-2">
+              <ServiceImagePicker
+                value={form.image_key}
+                onChange={(key) => updateField('image_key', key)}
+                disabled={isSaving}
+              />
             </div>
 
             <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-sand bg-white/70 p-3 sm:col-span-2">
