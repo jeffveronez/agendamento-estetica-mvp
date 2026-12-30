@@ -19,7 +19,15 @@ const timeSlots = [
   { time: '14:30', isAvailable: true },
 ]
 
-function BookingPreview({ professional, professionalInitials }) {
+const DEFAULT_HERO_IMAGE = '/images/hero.webp'
+
+function BookingPreview({
+  professional,
+  professionalInitials,
+  showModelSocialProof = false,
+}) {
+  const professionalName = String(professional?.name ?? '').trim()
+  const professionalRole = String(professional?.role ?? '').trim()
   const [service, setService] = useState(null)
   const [status, setStatus] = useState('loading')
 
@@ -102,16 +110,24 @@ function BookingPreview({ professional, professionalInitials }) {
             </p>
           </div>
 
-          <div className="mt-5 flex items-center gap-3 border-t border-sand/70 pt-5">
-            <span className="flex size-9 items-center justify-center rounded-full bg-emerald-deep text-[0.7rem] font-medium text-ivory">
-              {professionalInitials}
-            </span>
-            <div className="flex-1">
-              <p className="text-xs font-medium text-ink">{professional.name}</p>
-              <p className="text-[0.7rem] text-muted">{professional.role}</p>
+          {professionalName && (
+            <div className="mt-5 flex items-center gap-3 border-t border-sand/70 pt-5">
+              <span className="flex size-9 items-center justify-center rounded-full bg-emerald-deep text-[0.7rem] font-medium text-ivory">
+                {professionalInitials}
+              </span>
+              <div className="flex-1">
+                <p className="text-xs font-medium text-ink">
+                  {professionalName}
+                </p>
+                {professionalRole && (
+                  <p className="text-[0.7rem] text-muted">
+                    {professionalRole}
+                  </p>
+                )}
+              </div>
+              <BadgeCheck className="size-4 text-gold" aria-hidden="true" />
             </div>
-            <BadgeCheck className="size-4 text-gold" aria-hidden="true" />
-          </div>
+          )}
 
           <div className="mt-5 border-t border-sand/70 pt-5">
             <div className="flex items-center justify-between gap-3">
@@ -151,17 +167,20 @@ function BookingPreview({ professional, professionalInitials }) {
         </div>
       </div>
 
-      <div className="absolute -top-4 -right-2 hidden items-center gap-2 rounded-2xl border border-sand bg-ivory px-3.5 py-2.5 shadow-lg shadow-emerald-deep/5 sm:flex">
-        <Star className="size-3.5 fill-gold text-gold" aria-hidden="true" />
-        <span className="text-sm font-medium text-ink">4,9</span>
-        <span className="text-[0.65rem] text-muted">320 avaliações</span>
-      </div>
+      {showModelSocialProof && (
+        <div className="absolute -top-4 -right-2 hidden items-center gap-2 rounded-2xl border border-sand bg-ivory px-3.5 py-2.5 shadow-lg shadow-emerald-deep/5 sm:flex">
+          <Star className="size-3.5 fill-gold text-gold" aria-hidden="true" />
+          <span className="text-sm font-medium text-ink">4,9</span>
+          <span className="text-[0.65rem] text-muted">320 avaliações</span>
+        </div>
+      )}
     </div>
   )
 }
 
 export default function Hero() {
   const content = useClinicContent()
+  const isModelClinic = content.isModelClinic === true
   const professional = content.professional ?? { name: '', role: '' }
   const professionalInitials = getProfessionalInitials(content)
   const heroTitle = formatClinicText(content.hero.title, content)
@@ -173,6 +192,24 @@ export default function Hero() {
 
   return (
     <section id="inicio" className="relative overflow-hidden">
+      <div
+        className="pointer-events-none absolute inset-0"
+        aria-hidden="true"
+      >
+        <ClinicImage
+          src={content.images?.hero}
+          fallbackSrc={DEFAULT_HERO_IMAGE}
+          alt=""
+          fallbackAlt=""
+          wrapperClassName="absolute inset-0"
+          className="h-full w-full object-cover object-center"
+          fallback={null}
+        />
+        <div className="absolute inset-0 bg-cream/45" />
+        <div className="absolute inset-0 bg-linear-to-r from-cream via-cream/25 to-transparent" />
+        <div className="absolute inset-x-0 bottom-0 h-24 bg-linear-to-t from-cream to-transparent" />
+      </div>
+
       <div
         className="absolute -top-40 -right-24 size-[34rem] rounded-full bg-emerald-soft/60 blur-3xl"
         aria-hidden="true"
@@ -229,35 +266,37 @@ export default function Hero() {
             </a>
           </div>
 
-          <dl className="mt-10 grid max-w-md grid-cols-3 divide-x divide-sand/80 border-t border-sand/80 pt-7">
-            <div className="pr-4">
-              <dt className="text-[0.65rem] tracking-wide text-muted uppercase">
-                Desde 2018
-              </dt>
-              <dd className="mt-1 font-display text-3xl text-ink">8+</dd>
-              <p className="text-[0.7rem] text-muted">anos de cuidado</p>
-            </div>
-            <div className="px-4">
-              <dt className="text-[0.65rem] tracking-wide text-muted uppercase">
-                Experiência
-              </dt>
-              <dd className="mt-1 font-display text-3xl text-ink">1,2k</dd>
-              <p className="text-[0.7rem] text-muted">clientes atendidas</p>
-            </div>
-            <div className="pl-4">
-              <dt className="text-[0.65rem] tracking-wide text-muted uppercase">
-                Avaliação
-              </dt>
-              <dd className="mt-1 flex items-baseline gap-1 font-display text-3xl text-ink">
-                4,9
-                <Star
-                  className="size-3.5 shrink-0 translate-y-[-2px] fill-gold text-gold"
-                  aria-hidden="true"
-                />
-              </dd>
-              <p className="text-[0.7rem] text-muted">média das clientes</p>
-            </div>
-          </dl>
+          {isModelClinic && (
+            <dl className="mt-10 grid max-w-md grid-cols-3 divide-x divide-sand/80 border-t border-sand/80 pt-7">
+              <div className="pr-4">
+                <dt className="text-[0.65rem] tracking-wide text-muted uppercase">
+                  Desde 2018
+                </dt>
+                <dd className="mt-1 font-display text-3xl text-ink">8+</dd>
+                <p className="text-[0.7rem] text-muted">anos de cuidado</p>
+              </div>
+              <div className="px-4">
+                <dt className="text-[0.65rem] tracking-wide text-muted uppercase">
+                  Experiência
+                </dt>
+                <dd className="mt-1 font-display text-3xl text-ink">1,2k</dd>
+                <p className="text-[0.7rem] text-muted">clientes atendidas</p>
+              </div>
+              <div className="pl-4">
+                <dt className="text-[0.65rem] tracking-wide text-muted uppercase">
+                  Avaliação
+                </dt>
+                <dd className="mt-1 flex items-baseline gap-1 font-display text-3xl text-ink">
+                  4,9
+                  <Star
+                    className="size-3.5 shrink-0 translate-y-[-2px] fill-gold text-gold"
+                    aria-hidden="true"
+                  />
+                </dd>
+                <p className="text-[0.7rem] text-muted">média das clientes</p>
+              </div>
+            </dl>
+          )}
         </div>
 
         <ClinicImage
@@ -269,6 +308,7 @@ export default function Hero() {
             <BookingPreview
               professional={professional}
               professionalInitials={professionalInitials}
+              showModelSocialProof={isModelClinic}
             />
           }
         />

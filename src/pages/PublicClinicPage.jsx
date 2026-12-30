@@ -4,6 +4,7 @@ import Home from './Home'
 import { buildClinicContent, clinicContent } from '../lib/clinicContent'
 import {
   ClinicContentContext,
+  DEFAULT_CLINIC,
   loadPublicClinic,
   setCurrentClinic,
 } from '../lib/currentClinic'
@@ -115,7 +116,12 @@ export default function PublicClinicPage({ slug = null }) {
 
         setCurrentClinic(data)
         setClinic(data)
-        setContent(buildClinicContent(data))
+        setContent({
+          ...buildClinicContent(data),
+          // Números e selo de avaliação do hero são dados do modelo. As demais
+          // clínicas exibem apenas o que vier do próprio registro.
+          isModelClinic: data.id === DEFAULT_CLINIC.id,
+        })
         setStatus('ready')
       })
       .catch(() => {

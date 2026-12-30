@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react'
 import { Check, Clock, Quote, UserCheck } from 'lucide-react'
 import ClinicImage from './ClinicImage'
 import { formatClinicText, getProfessionalInitials } from '../lib/clinicContent'
@@ -18,7 +19,47 @@ const highlights = [
   },
 ]
 
-function AboutQuoteCard({ content, professional, professionalInitials }) {
+const DEFAULT_ABOUT_IMAGE = '/images/sobre.webp'
+
+function useNearViewport(rootMargin = '600px 0px') {
+  const sentinelRef = useRef(null)
+  const [isNear, setIsNear] = useState(
+    () => typeof IntersectionObserver === 'undefined',
+  )
+
+  useEffect(() => {
+    if (isNear) return undefined
+
+    const node = sentinelRef.current
+    if (!node) return undefined
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setIsNear(true)
+          observer.disconnect()
+        }
+      },
+      { rootMargin },
+    )
+
+    observer.observe(node)
+
+    return () => observer.disconnect()
+  }, [isNear, rootMargin])
+
+  return [sentinelRef, isNear]
+}
+
+function AboutQuoteCard({
+  content,
+  professional,
+  professionalInitials,
+  isModelClinic = false,
+}) {
+  const professionalName = String(professional?.name ?? '').trim()
+  const professionalRole = String(professional?.role ?? '').trim()
+
   return (
     <div className="relative overflow-hidden rounded-[2rem] bg-linear-to-br from-emerald-deep via-emerald-deep to-emerald-mid p-8 text-ivory sm:p-10">
       <div
@@ -47,18 +88,30 @@ function AboutQuoteCard({ content, professional, professionalInitials }) {
           {content.about.quoteSupport}
         </p>
 
-        <div className="mt-10 flex items-center gap-3 border-t border-white/15 pt-6">
-          <span className="flex size-11 items-center justify-center rounded-full bg-gold-soft text-sm font-medium text-emerald-deep">
-            {professionalInitials}
-          </span>
-          <div className="flex-1">
-            <p className="text-sm font-medium">{professional.name}</p>
-            <p className="text-xs text-emerald-soft/70">{professional.role}</p>
+        {(professionalName || isModelClinic) && (
+          <div className="mt-10 flex items-center gap-3 border-t border-white/15 pt-6">
+            {professionalName && (
+              <>
+                <span className="flex size-11 items-center justify-center rounded-full bg-gold-soft text-sm font-medium text-emerald-deep">
+                  {professionalInitials}
+                </span>
+                <div className="flex-1">
+                  <p className="text-sm font-medium">{professionalName}</p>
+                  {professionalRole && (
+                    <p className="text-xs text-emerald-soft/70">
+                      {professionalRole}
+                    </p>
+                  )}
+                </div>
+              </>
+            )}
+            {isModelClinic && (
+              <span className="ml-auto rounded-full border border-white/15 px-3 py-1 text-[0.65rem] text-emerald-soft/80">
+                Desde 2018
+              </span>
+            )}
           </div>
-          <span className="rounded-full border border-white/15 px-3 py-1 text-[0.65rem] text-emerald-soft/80">
-            Desde 2018
-          </span>
-        </div>
+        )}
       </div>
     </div>
   )
@@ -66,9 +119,11 @@ function AboutQuoteCard({ content, professional, professionalInitials }) {
 
 export default function About() {
   const content = useClinicContent()
+  const isModelClinic = content.isModelClinic === true
   const professional = content.professional ?? { name: '', role: '' }
   const professionalInitials = getProfessionalInitials(content)
   const aboutDescription = formatClinicText(content.about.description, content)
+  const [aboutImageSentinelRef, isAboutImageNear] = useNearViewport()
 
   return (
     <section
@@ -77,9 +132,13 @@ export default function About() {
     >
       <div className="container-page grid items-center gap-14 lg:grid-cols-2 lg:gap-16">
         <div className="relative">
+          <div ref={aboutImageSentinelRef} aria-hidden="true" />
           <ClinicImage
-            src={content.images?.about}
+            src={isAboutImageNear ? content.images?.about : ''}
+            fallbackSrc={isAboutImageNear ? DEFAULT_ABOUT_IMAGE : ''}
             alt={`Ambiente da ${content.name}`}
+            fallbackAlt="Imagem ilustrativa"
+            loading="lazy"
             wrapperClassName="overflow-hidden rounded-[2rem] border border-sand/70 bg-ivory shadow-[0_30px_80px_-60px_rgba(15,76,66,0.55)]"
             className="aspect-[4/5] w-full object-cover"
             fallback={
@@ -87,6 +146,7 @@ export default function About() {
                 content={content}
                 professional={professional}
                 professionalInitials={professionalInitials}
+                isModelClinic={isModelClinic}
               />
             }
           />

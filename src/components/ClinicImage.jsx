@@ -3,46 +3,84 @@ import { useEffect, useState } from 'react'
 /**
  * Exibe a imagem configurada para a clínica atual somente depois que o arquivo
  * carrega. Enquanto ela não chega — ou se o caminho estiver vazio ou falhar —
- * mostra o fallback atual da seção, sem imagem quebrada no layout.
+ * tenta a imagem padrão do sistema (quando fornecida) e, por fim, mostra o
+ * fallback atual da seção, sem imagem quebrada no layout.
  */
 export default function ClinicImage({
   src,
-  alt,
+  fallbackSrc = '',
+  alt = '',
+  fallbackAlt = alt,
   className = '',
   wrapperClassName = '',
   fallback = null,
+  loading = 'eager',
 }) {
-  const [loadedSrc, setLoadedSrc] = useState('')
+  const primary = String(src ?? '').trim()
+  const defaultImage = String(fallbackSrc ?? '').trim()
+  const signature = JSON.stringify([primary, defaultImage])
+  const [loaded, setLoaded] = useState({
+    signature: '',
+    src: '',
+    isFallback: false,
+  })
+  const resolved =
+    loaded.signature === signature
+      ? loaded
+      : { src: '', isFallback: false }
 
   useEffect(() => {
-    if (!src) return undefined
+    const candidates = []
+    if (primary) candidates.push({ src: primary, isFallback: false })
+    if (defaultImage && defaultImage !== primary) {
+      candidates.push({ src: defaultImage, isFallback: true })
+    }
+
+    if (candidates.length === 0) return undefined
 
     let active = true
-    const image = new Image()
+    let index = 0
 
-    image.onload = () => {
-      if (active) setLoadedSrc(src)
+    function tryNext() {
+      if (!active || index >= candidates.length) return
+
+      const candidate = candidates[index]
+      index += 1
+
+      const image = new Image()
+      image.onload = () => {
+        if (active) {
+          setLoaded({
+            signature,
+            src: candidate.src,
+            isFallback: candidate.isFallback,
+          })
+        }
+      }
+      image.onerror = () => {
+        if (active) tryNext()
+      }
+      image.src = candidate.src
     }
-    image.onerror = () => {
-      if (active) setLoadedSrc('')
-    }
-    image.src = src
+
+    tryNext()
 
     return () => {
       active = false
-      image.onload = null
-      image.onerror = null
     }
-  }, [src])
+  }, [primary, defaultImage, signature])
 
-  if (!src || loadedSrc !== src) return fallback
+  if (!resolved.src) return fallback
 
   const image = (
     <img
-      src={src}
-      alt={alt}
+      src={resolved.src}
+      alt={resolved.isFallback ? fallbackAlt : alt}
       className={className}
-      onError={() => setLoadedSrc('')}
+      loading={loading}
+      onError={() =>
+        setLoaded({ signature: '', src: '', isFallback: false })
+      }
     />
   )
 

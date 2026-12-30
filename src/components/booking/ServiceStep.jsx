@@ -2,6 +2,7 @@ import {
   AlertCircle,
   ArrowRight,
   Check,
+  Clock,
   LoaderCircle,
   RefreshCw,
 } from 'lucide-react'
@@ -14,11 +15,14 @@ function ServiceSkeleton() {
       {[0, 1, 2, 3].map((item) => (
         <div
           key={item}
-          className="animate-pulse rounded-2xl border border-sand/70 bg-white/60 p-5"
+          className="flex min-h-20 animate-pulse items-center gap-3 rounded-2xl border border-sand/70 bg-white/60 p-3 sm:gap-4 sm:p-4"
         >
-          <div className="aspect-[16/10] w-full rounded-2xl bg-sand/70" />
-          <div className="mt-5 h-5 w-3/4 rounded bg-sand/70" />
-          <div className="mt-3 h-3 w-1/2 rounded bg-sand/50" />
+          <div className="aspect-[16/10] w-20 shrink-0 rounded-xl bg-sand/70 sm:w-24" />
+          <div className="min-w-0 flex-1">
+            <div className="h-5 w-3/4 rounded bg-sand/70" />
+            <div className="mt-2 h-3 w-1/2 rounded bg-sand/50" />
+          </div>
+          <div className="size-5 shrink-0 rounded-full bg-sand/60" />
         </div>
       ))}
     </div>
@@ -99,7 +103,7 @@ export default function ServiceStep({
                   <label
                     key={service.id}
                     data-service-id={service.id}
-                    className={`relative flex cursor-pointer flex-col rounded-2xl border p-5 transition duration-200 focus-within:ring-2 focus-within:ring-gold/60 focus-within:ring-offset-2 ${
+                    className={`flex min-h-20 cursor-pointer items-center gap-3 rounded-2xl border p-3 transition duration-200 focus-within:ring-2 focus-within:ring-gold/60 focus-within:ring-offset-2 sm:gap-4 sm:p-4 ${
                       isSelected
                         ? 'border-emerald-deep bg-emerald-soft/50 shadow-sm'
                         : 'border-sand/80 bg-white hover:-translate-y-0.5 hover:border-emerald-mid/30 hover:shadow-md hover:shadow-emerald-deep/5'
@@ -117,26 +121,33 @@ export default function ServiceStep({
                     <ServiceImage
                       serviceName={service.name}
                       imageKey={service.image_key}
+                      variant="thumbnail"
                     />
 
-                    {isSelected && (
-                      <span className="absolute top-4 right-4 z-10 flex size-5 items-center justify-center rounded-full bg-emerald-deep text-ivory">
-                        <Check
-                          className="size-3"
-                          strokeWidth={2.5}
-                          aria-hidden="true"
-                        />
+                    <span className="min-w-0 flex-1">
+                      <span className="block font-display text-lg leading-tight text-ink sm:text-xl">
+                        {service.name}
                       </span>
-                    )}
-
-                    <span className="mt-4 pr-6 font-display text-xl leading-tight text-ink">
-                      {service.name}
+                      <span className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
+                        <span className="inline-flex items-center gap-1 text-sm text-muted">
+                          <Clock className="size-3.5" aria-hidden="true" />
+                          {formatDuration(service.duration_minutes)}
+                        </span>
+                        <span className="font-display text-lg leading-none text-emerald-deep">
+                          {formatPrice(service.price)}
+                        </span>
+                      </span>
                     </span>
-                    <span className="mt-2 text-xs text-muted">
-                      {formatDuration(service.duration_minutes)} ·{' '}
-                      <span className="font-medium text-emerald-deep">
-                        {formatPrice(service.price)}
-                      </span>
+
+                    <span
+                      aria-hidden="true"
+                      className={`flex size-5 shrink-0 items-center justify-center rounded-full border transition-colors ${
+                        isSelected
+                          ? 'border-emerald-deep bg-emerald-deep text-ivory'
+                          : 'border-sand bg-white text-transparent'
+                      }`}
+                    >
+                      <Check className="size-3" strokeWidth={2.5} />
                     </span>
                   </label>
                 )
