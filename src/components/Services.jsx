@@ -4,17 +4,15 @@ import {
   ArrowRight,
   Clock,
   RefreshCw,
-  Sparkles,
 } from 'lucide-react'
 import { listActiveServices } from '../lib/appointments'
 import { formatDuration, formatPrice } from '../lib/format'
+import ServiceImage from './ServiceImage'
 
 function ServiceCard({ service, onSelectService }) {
   return (
     <article className="group relative flex flex-col rounded-3xl border border-sand/80 bg-ivory p-6 transition duration-300 hover:-translate-y-1 hover:border-emerald-mid/25 hover:shadow-xl hover:shadow-emerald-deep/5">
-      <span className="flex size-11 items-center justify-center rounded-2xl bg-emerald-soft text-emerald-deep transition-colors group-hover:bg-emerald-deep group-hover:text-ivory">
-        <Sparkles className="size-5" strokeWidth={1.5} aria-hidden="true" />
-      </span>
+      <ServiceImage serviceName={service.name} />
 
       <h3 className="mt-6 font-display text-2xl leading-tight text-ink">
         {service.name}
@@ -60,7 +58,7 @@ function ServicesSkeleton() {
           className="animate-pulse rounded-3xl border border-sand/70 bg-white/60 p-6"
           aria-hidden="true"
         >
-          <div className="size-11 rounded-2xl bg-sand/70" />
+          <div className="aspect-[16/10] w-full rounded-2xl bg-sand/70" />
           <div className="mt-7 h-6 w-3/4 rounded bg-sand/70" />
           <div className="mt-8 h-3 w-1/2 rounded bg-sand/50" />
           <div className="mt-4 h-10 w-full rounded bg-sand/40" />

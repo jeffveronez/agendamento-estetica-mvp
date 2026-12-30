@@ -4,9 +4,9 @@ import {
   Check,
   LoaderCircle,
   RefreshCw,
-  Sparkles,
 } from 'lucide-react'
 import { formatDuration, formatPrice } from '../../lib/format'
+import ServiceImage from '../ServiceImage'
 
 function ServiceSkeleton() {
   return (
@@ -16,7 +16,7 @@ function ServiceSkeleton() {
           key={item}
           className="animate-pulse rounded-2xl border border-sand/70 bg-white/60 p-5"
         >
-          <div className="size-9 rounded-xl bg-sand/70" />
+          <div className="aspect-[16/10] w-full rounded-2xl bg-sand/70" />
           <div className="mt-5 h-5 w-3/4 rounded bg-sand/70" />
           <div className="mt-3 h-3 w-1/2 rounded bg-sand/50" />
         </div>
@@ -114,22 +114,10 @@ export default function ServiceStep({
                       className="sr-only"
                     />
 
-                    <span
-                      className={`flex size-9 items-center justify-center rounded-xl transition-colors ${
-                        isSelected
-                          ? 'bg-emerald-deep text-ivory'
-                          : 'bg-emerald-soft text-emerald-deep'
-                      }`}
-                    >
-                      <Sparkles
-                        className="size-4"
-                        strokeWidth={1.5}
-                        aria-hidden="true"
-                      />
-                    </span>
+                    <ServiceImage serviceName={service.name} />
 
                     {isSelected && (
-                      <span className="absolute top-4 right-4 flex size-5 items-center justify-center rounded-full bg-emerald-deep text-ivory">
+                      <span className="absolute top-4 right-4 z-10 flex size-5 items-center justify-center rounded-full bg-emerald-deep text-ivory">
                         <Check
                           className="size-3"
                           strokeWidth={2.5}
